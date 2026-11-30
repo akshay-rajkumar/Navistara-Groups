@@ -1,0 +1,88 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ArrowLeft, Briefcase, Sparkles } from "lucide-react";
+import { COMPANY_CONFIG } from "@/config/company";
+import { getPublicCards } from "@/lib/db";
+import { Navbar } from "@/components/layout/Navbar";
+import { Footer } from "@/components/layout/Footer";
+
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Careers",
+  description: `Explore future collaboration and career opportunities across ${COMPANY_CONFIG.brand.name}.`,
+};
+
+export default async function CareersPage() {
+  const { divisions } = await getPublicCards();
+  return (
+    <div className="min-h-screen bg-space text-pure flex flex-col">
+      <Navbar visible />
+      <main id="main-content" className="flex-1 px-6 pt-32 pb-24 md:px-12">
+        <div className="mx-auto max-w-4xl">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 text-xs uppercase tracking-widest text-electric hover:text-gold transition"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back to Home</span>
+          </Link>
+
+          <div className="mt-8 glass-panel rounded-3xl p-8 md:p-12">
+            <span className="inline-flex items-center gap-2 rounded-full border border-gold/35 bg-gold/10 px-4 py-1 text-xs font-medium uppercase tracking-[0.22em] text-gold">
+              <Briefcase className="h-3.5 w-3.5" />
+              <span>Careers & Talent</span>
+            </span>
+
+            <h1 className="mt-5 font-display text-4xl font-bold text-pure sm:text-5xl">
+              {COMPANY_CONFIG.careers.heading}
+            </h1>
+            <p className="mt-5 text-base leading-relaxed text-platinum sm:text-lg">
+              {COMPANY_CONFIG.careers.summary}
+            </p>
+
+            <div className="mt-10 grid gap-5 sm:grid-cols-2">
+              {divisions.slice(0, 4).map((div) => (
+                <div
+                  key={div.id}
+                  className="rounded-2xl border border-pure/10 bg-midnight/45 p-5"
+                >
+                  <div className="text-xs font-mono text-gold">
+                    DIVISION {div.code}
+                  </div>
+                  <h2 className="mt-1 font-display text-lg font-semibold text-pure">
+                    {div.name}
+                  </h2>
+                  <p className="mt-2 text-sm text-platinum/80">
+                    {div.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-10 rounded-2xl border border-electric/30 bg-electric/10 p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
+                <div>
+                  <h2 className="font-display text-base font-semibold text-pure">
+                    Interested in Collaborating?
+                  </h2>
+                  <p className="text-xs text-platinum/80">
+                    Submit your profile or partnership inquiry directly through our contact portal.
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/#contact"
+                className="inline-flex shrink-0 items-center justify-center rounded-full bg-electric px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-pure hover:bg-[#4c88ff] transition"
+              >
+                Reach Out
+              </Link>
+            </div>
+          </div>
+        </div>
+      </main>
+      <Footer />
+    </div>
+  );
+}

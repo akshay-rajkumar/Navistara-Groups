@@ -1,0 +1,16 @@
+import { NextResponse } from "next/server";
+import { getAdminSession, isAdminAuthConfigured } from "@/lib/admin-auth";
+import { isDatabaseConfigured } from "@/lib/db";
+
+export async function GET() {
+  const session = await getAdminSession();
+  return NextResponse.json(
+    {
+      authenticated: Boolean(session),
+      email: session?.email ?? null,
+      authConfigured: isAdminAuthConfigured(),
+      dbConfigured: isDatabaseConfigured(),
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
+}

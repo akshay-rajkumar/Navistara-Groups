@@ -1,0 +1,476 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import {
+  ArrowDown,
+  Building2,
+  Compass,
+  MapPin,
+  Sparkles,
+} from "lucide-react";
+import { COMPANY_CONFIG, type BusinessDivision } from "@/config/company";
+import { useMotionSettings } from "@/components/ui/MotionContext";
+import { MagneticButton } from "@/components/ui/MagneticButton";
+import { EarthStage, latLonToVector3 } from "./EarthStage";
+import { CampusAndLobbyStage } from "./CampusAndLobbyStage";
+import { WebGLErrorBoundary } from "./WebGLErrorBoundary";
+
+gsap.registerPlugin(ScrollTrigger);
+
+interface CameraDirectorProps {
+  progressRef: React.MutableRefObject<number>;
+}
+
+/**
+ * Maps normalized scroll progress [0..1] along a continuous cinematic spline:
+ * 0.00 - 0.54: Outer Space -> Earth Orbit -> Asia -> India -> Tamil Nadu -> Coimbatore
+ * 0.54 - 0.80: Aerial Coimbatore Sunrise -> Navistara Groups Corporate Tower -> Entrance
+ * 0.80 - 1.00: Doors Open -> Glide inside Futuristic Corporate Lobby
+ */
+function CameraDirector({ progressRef }: CameraDirectorProps) {
+  const { camera } = useThree();
+
+  const keyframes = useMemo(() => {
+    const asiaCam = latLonToVector3(34.05, 100.62, 5.2);
+    const indiaCam = latLonToVector3(20.59, 78.96, 3.7);
+    const tnCam = latLonToVector3(11.13, 78.66, 2.75);
+    const cbeCam = latLonToVector3(11.02, 76.96, 2.26);
+
+    return {
+      spacePos: new THREE.Vector3(-1.4, 1.1, 7.2),
+      asiaCam,
+      indiaCam,
+      tnCam,
+      cbeCam,
+      earthCenter: new THREE.Vector3(0, 0, 0),
+      cbeTarget: latLonToVector3(11.02, 76.96, 2.0),
+      campusAerialPos: new THREE.Vector3(14, 24, 34),
+      campusMidPos: new THREE.Vector3(3.2, 11.5, 22),
+      campusEntrancePos: new THREE.Vector3(0, 2.2, 10.8),
+      lobbyPos: new THREE.Vector3(0, 1.95, -0.6),
+      campusLookTower: new THREE.Vector3(0, 12.5, -2.0),
+      campusLookEntrance: new THREE.Vector3(0, 2.1, -3.5),
+      lobbyLook: new THREE.Vector3(0, 2.1, -7.0),
+    };
+  }, []);
+
+  const tempPos = useMemo(() => new THREE.Vector3(), []);
+  const tempLook = useMemo(() => new THREE.Vector3(), []);
+
+  useFrame(() => {
+    const p = progressRef.current;
+
+    if (p < 0.54) {
+      // Earth Zoom Phase
+      const t = p / 0.54;
+      if (t < 0.25) {
+        const u = t / 0.25;
+        const ease = u * u * (3 - 2 * u);
+        tempPos.lerpVectors(keyframes.spacePos, keyframes.asiaCam, ease);
+        tempLook.copy(keyframes.earthCenter);
+      } else if (t < 0.52) {
+        const u = (t - 0.25) / 0.27;
+        const ease = u * u * (3 - 2 * u);
+        tempPos.lerpVectors(keyframes.asiaCam, keyframes.indiaCam, ease);
+        tempLook.lerpVectors(keyframes.earthCenter, keyframes.cbeTarget, ease * 0.45);
+      } else if (t < 0.78) {
+        const u = (t - 0.52) / 0.26;
+        const ease = u * u * (3 - 2 * u);
+        tempPos.lerpVectors(keyframes.indiaCam, keyframes.tnCam, ease);
+        tempLook.lerpVectors(
+          keyframes.earthCenter.clone().lerp(keyframes.cbeTarget, 0.45),
+          keyframes.cbeTarget,
+          ease
+        );
+      } else {
+        const u = (t - 0.78) / 0.22;
+        const ease = u * u * (3 - 2 * u);
+        tempPos.lerpVectors(keyframes.tnCam, keyframes.cbeCam, ease);
+        tempLook.copy(keyframes.cbeTarget);
+      }
+    } else if (p < 0.8) {
+      // Corporate Tower Aerial -> Ground Entrance
+      const t = (p - 0.54) / 0.26;
+      if (t < 0.5) {
+        const u = t / 0.5;
+        const ease = u * u * (3 - 2 * u);
+        tempPos.lerpVectors(keyframes.campusAerialPos, keyframes.campusMidPos, ease);
+        tempLook.lerpVectors(
+          keyframes.campusLookTower,
+          keyframes.campusLookEntrance,
+          ease * 0.55
+        );
+      } else {
+        const u = (t - 0.5) / 0.5;
+        const ease = u * u * (3 - 2 * u);
+        tempPos.lerpVectors(keyframes.campusMidPos, keyframes.campusEntrancePos, ease);
+        tempLook.lerpVectors(
+          keyframes.campusLookTower.clone().lerp(keyframes.campusLookEntrance, 0.55),
+          keyframes.campusLookEntrance,
+          ease
+        );
+      }
+    } else {
+      // Enter the Building -> Futuristic Lobby
+      const t = THREE.MathUtils.clamp((p - 0.8) / 0.2, 0, 1);
+      const ease = t * t * (3 - 2 * t);
+      tempPos.lerpVectors(keyframes.campusEntrancePos, keyframes.lobbyPos, ease);
+      tempLook.lerpVectors(keyframes.campusLookEntrance, keyframes.lobbyLook, ease);
+    }
+
+    camera.position.lerp(tempPos, 0.14);
+    camera.lookAt(tempLook);
+  });
+
+  return null;
+}
+
+interface CinematicJourneyProps {
+  divisions?: BusinessDivision[];
+  onPhaseChange?: (progress: number) => void;
+  onJumpToSection: (sectionId: string) => void;
+}
+
+export function CinematicJourney({
+  divisions = COMPANY_CONFIG.divisions,
+  onPhaseChange,
+  onJumpToSection,
+}: CinematicJourneyProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const progressRef = useRef(0);
+  const [uiProgress, setUiProgress] = useState(0);
+  const { reducedMotion, webglSupported, isMobile } = useMotionSettings();
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+
+    const trigger = ScrollTrigger.create({
+      trigger: containerRef.current,
+      start: "top top",
+      end: "bottom bottom",
+      scrub: true,
+      onUpdate: (self) => {
+        progressRef.current = self.progress;
+        setUiProgress(self.progress);
+        onPhaseChange?.(self.progress);
+      },
+    });
+
+    return () => {
+      trigger.kill();
+    };
+  }, [onPhaseChange]);
+
+  const activeEarthMarker = useMemo(() => {
+    const t = uiProgress / 0.54;
+    if (uiProgress >= 0.54) return null;
+    return (
+      COMPANY_CONFIG.earthSequence.markers.find(
+        (m) => t >= m.scrollStart && t < m.scrollEnd
+      ) || null
+    );
+  }, [uiProgress]);
+
+  const isOpening = uiProgress < 0.06;
+  const isCloudTransition = uiProgress >= 0.49 && uiProgress < 0.58;
+  const isCampusReveal = uiProgress >= 0.58 && uiProgress < 0.82;
+  const isLobbyPhase = uiProgress >= 0.82;
+
+  const showEarth = uiProgress < 0.58;
+  const showCampus = uiProgress >= 0.52;
+
+  // Dynamic coordinate telemetry readout during Earth zoom
+  const telemetry = useMemo(() => {
+    if (uiProgress < 0.14) {
+      return { lat: "00.0000° N", lon: "00.0000° E", alt: "35,786 KM ORBIT" };
+    }
+    if (uiProgress < 0.28) {
+      return { lat: "34.0479° N", lon: "100.6197° E", alt: "6,400 KM — ASIA" };
+    }
+    if (uiProgress < 0.41) {
+      return { lat: "20.5937° N", lon: "78.9629° E", alt: "1,850 KM — INDIA" };
+    }
+    if (uiProgress < 0.51) {
+      return { lat: "11.1271° N", lon: "78.6569° E", alt: "420 KM — TAMIL NADU" };
+    }
+    return {
+      lat: "11.0168° N",
+      lon: "76.9558° E",
+      alt: "COIMBATORE, TAMIL NADU",
+    };
+  }, [uiProgress]);
+
+  // Accessible fallback when WebGL is disabled/unsupported OR Reduced Motion is active
+  const accessibleFallback = (
+    <section
+      aria-label="Navistara Groups Journey Overview"
+      className="relative min-h-screen flex flex-col justify-center px-6 py-24 md:px-12 overflow-hidden bg-gradient-to-b from-space via-midnight to-space"
+    >
+      <div className="mx-auto max-w-6xl w-full space-y-12">
+        <div className="glass-panel rounded-3xl p-8 md:p-12 border border-platinum/15">
+          <div className="inline-flex items-center gap-2 rounded-full border border-electric/35 bg-electric/10 px-4 py-1.5 text-xs font-medium uppercase tracking-[0.2em] text-electric">
+            <Compass className="h-3.5 w-3.5" />
+            <span>Outer Space → India → Coimbatore, Tamil Nadu</span>
+          </div>
+          <h1 className="mt-6 font-display text-4xl font-bold tracking-tight text-pure sm:text-6xl">
+            {COMPANY_CONFIG.brand.name}
+          </h1>
+          <p className="mt-3 font-display text-xl text-gradient-gold sm:text-2xl">
+            {COMPANY_CONFIG.brand.primaryTagline}
+          </p>
+          <p className="mt-4 max-w-2xl text-base leading-relaxed text-platinum">
+            {COMPANY_CONFIG.opening.headline}{" "}
+            {COMPANY_CONFIG.campus.lobbyStatement}
+          </p>
+          <div className="mt-8 flex flex-wrap gap-4">
+            <MagneticButton
+              variant="primary"
+              onClick={() => onJumpToSection("about")}
+            >
+              Explore Our World
+            </MagneticButton>
+            <MagneticButton
+              variant="gold"
+              onClick={() => onJumpToSection("contact")}
+            >
+              Partner With Us
+            </MagneticButton>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {COMPANY_CONFIG.earthSequence.markers.map((m) => (
+            <div
+              key={m.id}
+              className="glass-panel rounded-2xl p-5 border border-platinum/10"
+            >
+              <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-gold">
+                <MapPin className="h-3.5 w-3.5" />
+                <span>{m.label}</span>
+              </div>
+              <p className="mt-2 font-display text-lg font-semibold text-pure">
+                {m.caption}
+              </p>
+              <p className="mt-1 text-xs text-platinum/70">
+                {m.lat.toFixed(2)}° N, {m.lon.toFixed(2)}° E
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <p className="text-xs text-platinum/60">
+          {COMPANY_CONFIG.campus.conceptualNotice}
+        </p>
+      </div>
+    </section>
+  );
+
+  if (!webglSupported || reducedMotion) {
+    return accessibleFallback;
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      id="journey"
+      className="relative h-[520vh] w-full bg-space"
+    >
+      <div className="sticky top-0 h-screen w-full overflow-hidden">
+        <WebGLErrorBoundary fallback={accessibleFallback}>
+          <Canvas
+            dpr={isMobile ? [1, 1.35] : [1, 1.85]}
+            camera={{ position: [-1.4, 1.1, 7.2], fov: 44, near: 0.05, far: 180 }}
+            gl={{
+              antialias: true,
+              powerPreference: "high-performance",
+              toneMapping: THREE.ACESFilmicToneMapping,
+              toneMappingExposure: 1.08,
+            }}
+          >
+            <color attach="background" args={["#050508"]} />
+            <CameraDirector progressRef={progressRef} />
+            <EarthStage
+              progressRef={progressRef}
+              isMobile={isMobile}
+              visible={showEarth}
+            />
+            <CampusAndLobbyStage
+              progressRef={progressRef}
+              isMobile={isMobile}
+              visible={showCampus}
+            />
+          </Canvas>
+        </WebGLErrorBoundary>
+
+        {/* Atmospheric cloud transition veil between Coimbatore orbit & corporate campus */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-10 transition-opacity duration-500"
+          style={{
+            opacity: isCloudTransition
+              ? Math.sin(
+                  ((uiProgress - 0.49) / 0.09) * Math.PI
+                ) * 0.85
+              : 0,
+            background:
+              "radial-gradient(circle at 50% 45%, rgba(200,220,255,0.62) 0%, rgba(57,123,255,0.28) 45%, rgba(5,5,8,0.85) 100%)",
+            backdropFilter: "blur(14px)",
+          }}
+        />
+
+        {/* Opening Scene Typography */}
+        <div
+          className={`pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-end pb-16 md:pb-24 px-6 text-center transition-all duration-700 ${
+            isOpening ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"
+          }`}
+        >
+          <p className="max-w-2xl font-display text-2xl font-medium tracking-tight text-pure sm:text-4xl md:text-5xl drop-shadow-[0_4px_24px_rgba(5,5,8,0.9)]">
+            {COMPANY_CONFIG.opening.headline}
+          </p>
+          <div className="mt-6 flex flex-col items-center gap-3 text-xs uppercase tracking-[0.28em] text-platinum/85">
+            <span>{COMPANY_CONFIG.opening.subline}</span>
+            <ArrowDown className="h-4 w-4 animate-bounce text-gold" />
+          </div>
+        </div>
+
+        {/* Scroll-Controlled Earth Zoom Telemetry & Narrative Captions */}
+        {uiProgress >= 0.06 && uiProgress < 0.56 && (
+          <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-6 md:p-12">
+            <div className="flex flex-wrap items-start justify-between gap-4 pt-12 md:pt-14">
+              <div className="glass-panel rounded-xl px-4 py-2.5 text-[11px] font-mono tracking-wider text-platinum">
+                <div className="text-gold">{telemetry.alt}</div>
+                <div className="mt-0.5 text-platinum/75">
+                  {telemetry.lat} · {telemetry.lon}
+                </div>
+              </div>
+              <div className="hidden sm:block max-w-xs text-right text-[10px] text-platinum/55">
+                {COMPANY_CONFIG.earthSequence.imageryAttribution}
+              </div>
+            </div>
+
+            {activeEarthMarker && (
+              <div className="mb-10 max-w-xl">
+                <div className="inline-flex items-center gap-2 rounded-full border border-electric/35 bg-space/70 px-3.5 py-1 text-[11px] uppercase tracking-[0.22em] text-electric backdrop-blur-md">
+                  <MapPin className="h-3 w-3 text-gold" />
+                  <span>{activeEarthMarker.label}</span>
+                </div>
+                <h2 className="mt-4 font-display text-3xl font-semibold tracking-tight text-pure sm:text-5xl drop-shadow-[0_4px_28px_rgba(5,5,8,0.95)]">
+                  {activeEarthMarker.caption}
+                </h2>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Corporate Campus Conceptual Reveal Overlay */}
+        {isCampusReveal && (
+          <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-6 md:p-14">
+            <div className="pt-14 flex justify-start">
+              <div className="glass-panel-gold inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[11px] font-medium tracking-wide text-gold">
+                <Building2 className="h-3.5 w-3.5" />
+                <span>{COMPANY_CONFIG.campus.conceptualNotice}</span>
+              </div>
+            </div>
+
+            <div className="max-w-3xl pb-6 md:pb-10">
+              <p className="text-xs uppercase tracking-[0.28em] text-electric">
+                Coimbatore Conceptual Vision
+              </p>
+              <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-pure sm:text-6xl md:text-7xl drop-shadow-[0_6px_32px_rgba(5,5,8,0.9)]">
+                {COMPANY_CONFIG.brand.name}
+              </h1>
+              <p className="mt-3 font-display text-xl font-medium text-gradient-gold sm:text-3xl">
+                {COMPANY_CONFIG.brand.primaryTagline}
+              </p>
+              <div className="pointer-events-auto mt-7 flex flex-wrap gap-4">
+                <MagneticButton
+                  variant="primary"
+                  onClick={() => onJumpToSection("about")}
+                >
+                  Explore Our World
+                </MagneticButton>
+                <MagneticButton
+                  variant="gold"
+                  onClick={() => onJumpToSection("contact")}
+                >
+                  Partner With Us
+                </MagneticButton>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Lobby Interior Reveal Overlay with Automatic Moving Division Gallery */}
+        {isLobbyPhase && (
+          <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-end pb-8 md:pb-12">
+            {/* Automatic Scrolling Moving Gallery */}
+            {divisions.length > 0 && (
+              <div
+                aria-label="Navistara business divisions gallery"
+                className="pointer-events-auto relative w-full overflow-hidden py-4 [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
+              >
+                <div className="animate-marquee-gallery gap-4 px-4">
+                  {[...divisions, ...divisions].map((div, idx) => (
+                    <button
+                      key={`${div.id}-${idx}`}
+                      type="button"
+                      onClick={() => onJumpToSection("ecosystem")}
+                      className="group glass-panel flex w-64 shrink-0 flex-col justify-between rounded-2xl border border-electric/30 p-4 text-left transition-all duration-300 hover:-translate-y-1 hover:border-gold/70 hover:bg-midnight/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric sm:w-72 sm:p-5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-semibold tracking-widest text-gold">
+                          {div.code}
+                        </span>
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{
+                            backgroundColor: div.accentHex,
+                            boxShadow: `0 0 10px ${div.accentHex}`,
+                          }}
+                        />
+                      </div>
+                      <div className="mt-3">
+                        <div className="font-display text-base font-bold text-pure transition group-hover:text-gold sm:text-lg">
+                          {div.name}
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-platinum/80">
+                          “{div.tagline}”
+                        </p>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between border-t border-pure/10 pt-2.5 text-[10px] uppercase tracking-wider text-electric">
+                        <span>{div.classifications[0]}</span>
+                        <span className="text-platinum/65 group-hover:text-pure">
+                          Explore →
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Lobby Vision Statement */}
+            <div className="px-6 pt-3">
+              <div className="mx-auto max-w-3xl text-center glass-panel rounded-3xl px-6 py-5 md:px-10 md:py-6">
+                <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.25em] text-gold">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Inside the Ecosystem</span>
+                </div>
+                <p className="mt-2.5 font-display text-xl font-semibold text-pure sm:text-2xl md:text-3xl">
+                  {COMPANY_CONFIG.campus.lobbyStatement}
+                </p>
+                <p className="mt-1.5 text-xs text-platinum/75">
+                  Hover or select any division card above, or continue scrolling to explore Navistara Groups.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
