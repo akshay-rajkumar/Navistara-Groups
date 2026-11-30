@@ -34,8 +34,10 @@ const CinematicJourney = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-screen w-full items-center justify-center bg-space text-xs uppercase tracking-[0.25em] text-platinum/70">
-        Loading Planetary Telemetry...
+      <div className="relative h-[520vh] w-full bg-space">
+        <div className="sticky top-0 flex h-screen w-full items-center justify-center text-xs uppercase tracking-[0.25em] text-platinum/70">
+          Loading Planetary Telemetry...
+        </div>
       </div>
     ),
   }
@@ -86,12 +88,12 @@ export function PageExperience({
 
   const handlePhaseChange = useCallback(
     (progress: number) => {
-      // Hide unnecessary navigation during opening outer space experience
+      // Keep top navigation hidden until entering the corporate building doors
       if (reducedMotion) {
         setNavVisible(true);
         return;
       }
-      setNavVisible(progress >= 0.08);
+      setNavVisible(progress >= 0.91);
     },
     [reducedMotion]
   );

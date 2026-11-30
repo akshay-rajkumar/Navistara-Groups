@@ -31,7 +31,9 @@ export function CampusAndLobbyStage({
   const doorLeftRef = useRef<THREE.Object3D | null>(null);
   const doorRightRef = useRef<THREE.Object3D | null>(null);
   const lobbyGroupRef = useRef<THREE.Group>(null);
+  const lobbyEnclosureRef = useRef<THREE.Group>(null);
   const lobbyEmblemRef = useRef<THREE.Group>(null);
+  const sunSphereRef = useRef<THREE.Mesh>(null);
 
   useMemo(() => {
     logoTexture.colorSpace = THREE.SRGBColorSpace;
@@ -113,9 +115,17 @@ export function CampusAndLobbyStage({
     // Upright, camera-facing levitation for lobby company logo centerpiece
     if (lobbyEmblemRef.current) {
       lobbyEmblemRef.current.position.y =
-        3.15 + Math.sin(state.clock.elapsedTime * 1.3) * 0.08;
+        3.62 + Math.sin(state.clock.elapsedTime * 1.3) * 0.05;
       lobbyEmblemRef.current.rotation.y =
-        Math.sin(state.clock.elapsedTime * 0.6) * 0.025;
+        Math.sin(state.clock.elapsedTime * 0.6) * 0.02;
+    }
+
+    // Show architectural lobby enclosure as doors open; hide exterior sun sphere inside lobby
+    if (lobbyEnclosureRef.current) {
+      lobbyEnclosureRef.current.visible = p >= 0.78;
+    }
+    if (sunSphereRef.current) {
+      sunSphereRef.current.visible = p < 0.86;
     }
   });
 
@@ -144,7 +154,7 @@ export function CampusAndLobbyStage({
       />
 
       {/* Sunrise horizon halo behind towers */}
-      <mesh position={[16, 12, -32]}>
+      <mesh ref={sunSphereRef} position={[16, 12, -32]}>
         <sphereGeometry args={[5.5, 24, 24]} />
         <meshBasicMaterial color="#ffd089" transparent opacity={0.42} />
       </mesh>
@@ -209,52 +219,173 @@ export function CampusAndLobbyStage({
 
         {/* Lobby Interior Lighting */}
         <pointLight
-          position={[0, 3.8, -3.5]}
-          intensity={5.5}
-          distance={18}
+          position={[0, 4.2, -2.5]}
+          intensity={14}
+          distance={20}
+          decay={1.6}
+          color="#4d8dff"
+        />
+        <pointLight
+          position={[0, 4.6, -3.4]}
+          intensity={10}
+          distance={16}
+          decay={1.6}
+          color="#ffd28a"
+        />
+        <pointLight
+          position={[-4.5, 3.2, -3.5]}
+          intensity={8}
+          distance={14}
+          decay={1.6}
           color="#397BFF"
         />
         <pointLight
-          position={[0, 3.4, -7.2]}
-          intensity={4.0}
+          position={[4.5, 3.2, -3.5]}
+          intensity={8}
           distance={14}
+          decay={1.6}
           color="#D4AF37"
         />
 
-        {/* Upright, Camera-Facing Lobby Company Logo Centerpiece */}
-        <group ref={lobbyEmblemRef} position={[0, 3.15, -5.8]}>
-          {/* Front-facing original logo */}
-          <mesh position={[0, 0, 0.06]}>
-            <circleGeometry args={[1.38, 64]} />
+        {/* Architectural Lobby Enclosure (Walls, Ceiling Coves, Gold Ribs, Halo) */}
+        <group ref={lobbyEnclosureRef} visible={false}>
+          {/* Back architectural feature wall */}
+          <mesh position={[0, 3.0, -6.75]}>
+            <boxGeometry args={[14.8, 6.2, 0.25]} />
             <meshStandardMaterial
-              map={logoTexture}
-              metalness={0.25}
-              roughness={0.28}
-              emissive="#ffffff"
-              emissiveMap={logoTexture}
-              emissiveIntensity={0.45}
+              color="#0b1428"
+              metalness={0.55}
+              roughness={0.38}
             />
           </mesh>
-          {/* Metallic dark backing disc rotated upright */}
-          <mesh rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[1.42, 1.42, 0.09, 64]} />
+
+          {/* Vertical brushed-gold architectural ribs on back wall */}
+          {Array.from({ length: 13 }).map((_, idx) => {
+            const rx = -6.0 + idx * 1.0;
+            return (
+              <mesh key={`back-rib-${idx}`} position={[rx, 3.0, -6.6]}>
+                <boxGeometry args={[0.04, 5.8, 0.05]} />
+                <meshBasicMaterial
+                  color="#c9a247"
+                  transparent
+                  opacity={Math.abs(rx) < 1.5 ? 0.14 : 0.34}
+                />
+              </mesh>
+            );
+          })}
+
+          {/* Subtle radial backdrop glow behind logo */}
+          <mesh position={[0, 3.62, -6.58]}>
+            <circleGeometry args={[3.2, 64]} />
+            <meshBasicMaterial
+              color="#142b5c"
+              transparent
+              opacity={0.42}
+            />
+          </mesh>
+
+          {/* Concentric Gold & Electric-Blue Architectural Halo Rings */}
+          <mesh position={[0, 3.62, -6.54]}>
+            <ringGeometry args={[1.48, 1.51, 96]} />
+            <meshBasicMaterial color="#D4AF37" transparent opacity={0.55} />
+          </mesh>
+          <mesh position={[0, 3.62, -6.52]}>
+            <ringGeometry args={[1.92, 1.94, 96]} />
+            <meshBasicMaterial color="#397BFF" transparent opacity={0.38} />
+          </mesh>
+
+          {/* Side lobby walls with illuminated architectural fins */}
+          {([-6.8, 6.8] as const).map((wx, sideIdx) => (
+            <group key={`lobby-wall-${wx}`}>
+              <mesh position={[wx, 3.0, -2.2]}>
+                <boxGeometry args={[0.25, 6.2, 9.5]} />
+                <meshStandardMaterial
+                  color="#091122"
+                  metalness={0.58}
+                  roughness={0.4}
+                />
+              </mesh>
+              {[-5.5, -3.9, -2.3, -0.7, 0.9].map((wz, ribIdx) => (
+                <mesh
+                  key={`side-rib-${sideIdx}-${ribIdx}`}
+                  position={[wx + (sideIdx === 0 ? 0.14 : -0.14), 3.0, wz]}
+                >
+                  <boxGeometry args={[0.04, 5.6, 0.06]} />
+                  <meshBasicMaterial
+                    color={ribIdx % 2 === 0 ? "#D4AF37" : "#397BFF"}
+                    transparent
+                    opacity={0.45}
+                  />
+                </mesh>
+              ))}
+            </group>
+          ))}
+
+          {/* Lobby ceiling & recessed light coves */}
+          <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 5.75, -2.2]}>
+            <planeGeometry args={[14.2, 9.5]} />
             <meshStandardMaterial
-              color="#0b101d"
-              metalness={0.85}
+              color="#060b16"
+              metalness={0.6}
+              roughness={0.45}
+            />
+          </mesh>
+          {[-5.2, -3.2, -1.2, 0.8].map((cz) => (
+            <mesh key={`ceiling-cove-${cz}`} position={[0, 5.7, cz]}>
+              <boxGeometry args={[10.4, 0.05, 0.14]} />
+              <meshBasicMaterial color="#7aa8ff" transparent opacity={0.75} />
+            </mesh>
+          ))}
+
+          {/* Sleek low architectural reception plinth */}
+          <mesh position={[0, 0.42, -5.6]}>
+            <boxGeometry args={[5.8, 0.84, 1.1]} />
+            <meshStandardMaterial
+              color="#0d1526"
+              metalness={0.75}
               roughness={0.25}
             />
           </mesh>
-          {/* Luxury gold bezel ring */}
-          <mesh position={[0, 0, 0.04]}>
-            <torusGeometry args={[1.42, 0.045, 20, 64]} />
-            <meshStandardMaterial
-              color="#D4AF37"
-              metalness={0.92}
-              roughness={0.2}
-              emissive="#D4AF37"
-              emissiveIntensity={0.22}
-            />
+          <mesh position={[0, 0.85, -5.6]}>
+            <boxGeometry args={[5.95, 0.04, 1.2]} />
+            <meshBasicMaterial color="#D4AF37" transparent opacity={0.75} />
           </mesh>
+
+          {/* Upright, Camera-Facing Lobby Company Logo Centerpiece */}
+          <group ref={lobbyEmblemRef} position={[0, 3.62, -5.8]}>
+            {/* Front-facing original logo */}
+            <mesh position={[0, 0, 0.06]}>
+              <circleGeometry args={[1.0, 64]} />
+              <meshStandardMaterial
+                map={logoTexture}
+                metalness={0.12}
+                roughness={0.58}
+                emissive="#ffffff"
+                emissiveMap={logoTexture}
+                emissiveIntensity={0.55}
+              />
+            </mesh>
+            {/* Metallic dark backing disc rotated upright */}
+            <mesh rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[1.04, 1.04, 0.09, 64]} />
+              <meshStandardMaterial
+                color="#0b101d"
+                metalness={0.85}
+                roughness={0.25}
+              />
+            </mesh>
+            {/* Luxury gold bezel ring */}
+            <mesh position={[0, 0, 0.04]}>
+              <torusGeometry args={[1.04, 0.038, 20, 64]} />
+              <meshStandardMaterial
+                color="#D4AF37"
+                metalness={0.92}
+                roughness={0.2}
+                emissive="#D4AF37"
+                emissiveIntensity={0.22}
+              />
+            </mesh>
+          </group>
         </group>
       </group>
     </group>

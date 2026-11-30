@@ -60,15 +60,17 @@ function buildCampusParts() {
   addBox("EntranceCanopy", 9.6, 0.32, 4.6, [0, 3.6, 4.2], 1);
   addBox("EntranceCanopyTrim", 9.8, 0.12, 4.8, [0, 3.78, 4.2], 2);
 
-  // Entrance Glass Doors (animated in R3F)
+  // Entrance Glass Doors (animated in R3F) & Open Portal Frame
   addBox("EntranceDoorLeft", 1.9, 3.2, 0.14, [-0.96, 1.6, 3.4], 0);
   addBox("EntranceDoorRight", 1.9, 3.2, 0.14, [0.96, 1.6, 3.4], 0);
-  addBox("EntrancePortalFrame", 4.6, 3.5, 0.25, [0, 1.75, 3.35], 2);
+  addBox("EntranceFrameLeft", 0.35, 3.6, 0.32, [-2.12, 1.8, 3.35], 2);
+  addBox("EntranceFrameRight", 0.35, 3.6, 0.32, [2.12, 1.8, 3.35], 2);
+  addBox("EntranceFrameTop", 4.6, 0.28, 0.32, [0, 3.48, 3.35], 2);
 
-  // Twin Sculpted Glass Towers + Central Atrium Spine
-  addBox("AtriumCore", 4.6, 19.5, 6.2, [0, 9.75, -2.6], 1);
-  addBox("GlassTowerLeft", 4.4, 22.0, 6.8, [-3.4, 11.0, -2.2], 0, 0.08);
-  addBox("GlassTowerRight", 4.4, 25.2, 6.8, [3.4, 12.6, -2.4], 0, -0.08);
+  // Twin Sculpted Glass Towers + Elevated Central Atrium Spine (open lobby below y = 4.9)
+  addBox("AtriumCore", 4.6, 14.6, 6.2, [0, 12.2, -2.6], 1);
+  addBox("GlassTowerLeft", 4.2, 22.0, 6.8, [-4.3, 11.0, -2.2], 0, 0.08);
+  addBox("GlassTowerRight", 4.2, 25.2, 6.8, [4.3, 12.6, -2.4], 0, -0.08);
 
   // Sky Bridge & Cantilevered Observation Deck
   addBox("SkyBridge", 8.8, 1.2, 4.2, [0, 14.5, -2.2], 0);

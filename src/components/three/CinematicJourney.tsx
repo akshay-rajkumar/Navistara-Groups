@@ -35,13 +35,14 @@ function CameraDirector({ progressRef }: CameraDirectorProps) {
   const { camera } = useThree();
 
   const keyframes = useMemo(() => {
-    const asiaCam = latLonToVector3(34.05, 100.62, 5.2);
-    const indiaCam = latLonToVector3(20.59, 78.96, 3.7);
-    const tnCam = latLonToVector3(11.13, 78.66, 2.75);
-    const cbeCam = latLonToVector3(11.02, 76.96, 2.26);
+    const spacePos = latLonToVector3(16.0, 58.0, 7.2);
+    const asiaCam = latLonToVector3(34.05, 100.62, 5.1);
+    const indiaCam = latLonToVector3(20.59, 78.96, 3.65);
+    const tnCam = latLonToVector3(11.13, 78.66, 2.95);
+    const cbeCam = latLonToVector3(11.02, 76.96, 2.48);
 
     return {
-      spacePos: new THREE.Vector3(-1.4, 1.1, 7.2),
+      spacePos,
       asiaCam,
       indiaCam,
       tnCam,
@@ -51,18 +52,22 @@ function CameraDirector({ progressRef }: CameraDirectorProps) {
       campusAerialPos: new THREE.Vector3(14, 24, 34),
       campusMidPos: new THREE.Vector3(3.2, 11.5, 22),
       campusEntrancePos: new THREE.Vector3(0, 2.2, 10.8),
-      lobbyPos: new THREE.Vector3(0, 1.95, -0.6),
+      lobbyPos: new THREE.Vector3(0, 2.25, 1.2),
+      lobbyDeepPos: new THREE.Vector3(0, 2.35, 0.4),
       campusLookTower: new THREE.Vector3(0, 12.5, -2.0),
       campusLookEntrance: new THREE.Vector3(0, 2.1, -3.5),
-      lobbyLook: new THREE.Vector3(0, 2.1, -7.0),
+      lobbyLook: new THREE.Vector3(0, 2.8, -5.8),
     };
   }, []);
 
   const tempPos = useMemo(() => new THREE.Vector3(), []);
   const tempLook = useMemo(() => new THREE.Vector3(), []);
+  const tempMidLook = useMemo(() => new THREE.Vector3(), []);
+  const prevStageRef = useRef<"earth" | "campus">("earth");
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const p = progressRef.current;
+    const stage: "earth" | "campus" = p < 0.54 ? "earth" : "campus";
 
     if (p < 0.54) {
       // Earth Zoom Phase
@@ -81,20 +86,17 @@ function CameraDirector({ progressRef }: CameraDirectorProps) {
         const u = (t - 0.52) / 0.26;
         const ease = u * u * (3 - 2 * u);
         tempPos.lerpVectors(keyframes.indiaCam, keyframes.tnCam, ease);
-        tempLook.lerpVectors(
-          keyframes.earthCenter.clone().lerp(keyframes.cbeTarget, 0.45),
-          keyframes.cbeTarget,
-          ease
-        );
+        tempMidLook.lerpVectors(keyframes.earthCenter, keyframes.cbeTarget, 0.45);
+        tempLook.lerpVectors(tempMidLook, keyframes.cbeTarget, ease);
       } else {
         const u = (t - 0.78) / 0.22;
         const ease = u * u * (3 - 2 * u);
         tempPos.lerpVectors(keyframes.tnCam, keyframes.cbeCam, ease);
         tempLook.copy(keyframes.cbeTarget);
       }
-    } else if (p < 0.8) {
+    } else if (p < 0.78) {
       // Corporate Tower Aerial -> Ground Entrance
-      const t = (p - 0.54) / 0.26;
+      const t = (p - 0.54) / 0.24;
       if (t < 0.5) {
         const u = t / 0.5;
         const ease = u * u * (3 - 2 * u);
@@ -108,21 +110,34 @@ function CameraDirector({ progressRef }: CameraDirectorProps) {
         const u = (t - 0.5) / 0.5;
         const ease = u * u * (3 - 2 * u);
         tempPos.lerpVectors(keyframes.campusMidPos, keyframes.campusEntrancePos, ease);
-        tempLook.lerpVectors(
-          keyframes.campusLookTower.clone().lerp(keyframes.campusLookEntrance, 0.55),
+        tempMidLook.lerpVectors(
+          keyframes.campusLookTower,
           keyframes.campusLookEntrance,
-          ease
+          0.55
         );
+        tempLook.lerpVectors(tempMidLook, keyframes.campusLookEntrance, ease);
       }
-    } else {
+    } else if (p < 0.90) {
       // Enter the Building -> Futuristic Lobby
-      const t = THREE.MathUtils.clamp((p - 0.8) / 0.2, 0, 1);
+      const t = THREE.MathUtils.clamp((p - 0.78) / 0.12, 0, 1);
       const ease = t * t * (3 - 2 * t);
       tempPos.lerpVectors(keyframes.campusEntrancePos, keyframes.lobbyPos, ease);
       tempLook.lerpVectors(keyframes.campusLookEntrance, keyframes.lobbyLook, ease);
+    } else {
+      // Dwell inside Futuristic Lobby facing Logo & Gallery
+      const t = THREE.MathUtils.clamp((p - 0.90) / 0.10, 0, 1);
+      const ease = t * t * (3 - 2 * t);
+      tempPos.lerpVectors(keyframes.lobbyPos, keyframes.lobbyDeepPos, ease);
+      tempLook.copy(keyframes.lobbyLook);
     }
 
-    camera.position.lerp(tempPos, 0.14);
+    if (prevStageRef.current !== stage) {
+      prevStageRef.current = stage;
+      camera.position.copy(tempPos);
+    } else {
+      const alpha = 1 - Math.exp(-8 * Math.min(delta, 0.1));
+      camera.position.lerp(tempPos, alpha);
+    }
     camera.lookAt(tempLook);
   });
 
@@ -160,10 +175,21 @@ export function CinematicJourney({
       },
     });
 
+    const rafId = requestAnimationFrame(() => {
+      ScrollTrigger.refresh();
+    });
+
     return () => {
+      cancelAnimationFrame(rafId);
       trigger.kill();
+      ScrollTrigger.refresh();
     };
   }, [onPhaseChange]);
+
+  const initialCameraPos = useMemo(() => {
+    const pos = latLonToVector3(16.0, 58.0, 7.2);
+    return [pos.x, pos.y, pos.z] as [number, number, number];
+  }, []);
 
   const activeEarthMarker = useMemo(() => {
     const t = uiProgress / 0.54;
@@ -177,8 +203,8 @@ export function CinematicJourney({
 
   const isOpening = uiProgress < 0.06;
   const isCloudTransition = uiProgress >= 0.49 && uiProgress < 0.58;
-  const isCampusReveal = uiProgress >= 0.58 && uiProgress < 0.82;
-  const isLobbyPhase = uiProgress >= 0.82;
+  const isCampusReveal = uiProgress >= 0.58 && uiProgress < 0.84;
+  const isLobbyPhase = uiProgress >= 0.91;
 
   const showEarth = uiProgress < 0.58;
   const showCampus = uiProgress >= 0.52;
@@ -283,7 +309,7 @@ export function CinematicJourney({
         <WebGLErrorBoundary fallback={accessibleFallback}>
           <Canvas
             dpr={isMobile ? [1, 1.35] : [1, 1.85]}
-            camera={{ position: [-1.4, 1.1, 7.2], fov: 44, near: 0.05, far: 180 }}
+            camera={{ position: initialCameraPos, fov: 44, near: 0.05, far: 180 }}
             gl={{
               antialias: true,
               powerPreference: "high-performance",
@@ -297,6 +323,7 @@ export function CinematicJourney({
               progressRef={progressRef}
               isMobile={isMobile}
               visible={showEarth}
+              activeMarkerId={activeEarthMarker?.id ?? null}
             />
             <CampusAndLobbyStage
               progressRef={progressRef}

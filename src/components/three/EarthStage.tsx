@@ -115,12 +115,14 @@ interface EarthStageProps {
   progressRef: React.MutableRefObject<number>;
   isMobile: boolean;
   visible: boolean;
+  activeMarkerId?: string | null;
 }
 
 export function EarthStage({
   progressRef,
   isMobile,
   visible,
+  activeMarkerId = null,
 }: EarthStageProps) {
   const earthGroupRef = useRef<THREE.Group>(null);
   const cloudsRef = useRef<THREE.Mesh>(null);
@@ -144,7 +146,7 @@ export function EarthStage({
   }, [dayTex, nightTex, cloudsTex, specTex, isMobile]);
 
   const sunDirection = useMemo(
-    () => new THREE.Vector3(6.5, 2.8, 7.5).normalize(),
+    () => new THREE.Vector3(4.5, 3.2, -6.8).normalize(),
     []
   );
 
@@ -249,7 +251,7 @@ export function EarthStage({
       </points>
 
       {/* Sunlight & lens halo */}
-      <group position={[18, 7.8, 21]}>
+      <group position={[14, 10, -21]}>
         <mesh>
           <sphereGeometry args={[0.95, 24, 24]} />
           <meshBasicMaterial color="#fff3d6" />
@@ -316,20 +318,23 @@ export function EarthStage({
                   color={isTarget ? "#D4AF37" : "#397BFF"}
                 />
               </mesh>
-              <Html
-                distanceFactor={5.2}
-                occlude={false}
-                style={{ pointerEvents: "none" }}
-              >
-                <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-pure/20 bg-space/80 px-2.5 py-0.5 text-[10px] font-medium tracking-wider text-pure backdrop-blur-md">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      isTarget ? "bg-gold" : "bg-electric"
-                    }`}
-                  />
-                  <span>{marker.label.toUpperCase()}</span>
-                </div>
-              </Html>
+              {activeMarkerId === marker.id && (
+                <Html
+                  position={[0, 0.04, 0]}
+                  center
+                  occlude={false}
+                  style={{ pointerEvents: "none" }}
+                >
+                  <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-pure/20 bg-space/85 px-2.5 py-0.5 text-[10px] font-medium tracking-wider text-pure backdrop-blur-md shadow-lg">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isTarget ? "bg-gold" : "bg-electric"
+                      }`}
+                    />
+                    <span>{marker.label.toUpperCase()}</span>
+                  </div>
+                </Html>
+              )}
             </group>
           );
         })}
