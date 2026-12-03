@@ -126,6 +126,7 @@ export function EarthStage({
 }: EarthStageProps) {
   const earthGroupRef = useRef<THREE.Group>(null);
   const cloudsRef = useRef<THREE.Mesh>(null);
+  const cloudsMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const starsRef = useRef<THREE.Points>(null);
 
   const [dayTex, nightTex, cloudsTex, specTex] = useLoader(THREE.TextureLoader, [
@@ -232,12 +233,13 @@ export function EarthStage({
       p < 0.5 ? 1 : THREE.MathUtils.clamp(1 - (p - 0.5) / 0.08, 0, 1);
     earthUniforms.uOpacity.value = earthAlpha;
     atmosphereUniforms.uOpacity.value = earthAlpha;
+    if (cloudsMatRef.current) {
+      cloudsMatRef.current.opacity = earthAlpha * 0.42;
+    }
   });
 
-  if (!visible) return null;
-
   return (
-    <group>
+    <group visible={visible}>
       {/* Distant starfield */}
       <points ref={starsRef} geometry={starGeometry}>
         <pointsMaterial
@@ -285,6 +287,7 @@ export function EarthStage({
             args={[2.028, isMobile ? 40 : 72, isMobile ? 40 : 72]}
           />
           <meshStandardMaterial
+            ref={cloudsMatRef}
             map={cloudsTex}
             transparent
             opacity={0.42}
@@ -318,7 +321,7 @@ export function EarthStage({
                   color={isTarget ? "#D4AF37" : "#397BFF"}
                 />
               </mesh>
-              {activeMarkerId === marker.id && (
+              {visible && activeMarkerId === marker.id && (
                 <Html
                   position={[0, 0.04, 0]}
                   center
