@@ -1,5 +1,18 @@
 export type ProjectStatus = "Concept" | "In Development" | "Launched";
 
+export type RoleCategory = "founder_ceo" | "employee";
+
+export interface CompanyRole {
+  id: string;
+  name: string;
+  roleTitle: string;
+  category: RoleCategory;
+  department: string;
+  responsibilities: string;
+  photoUrl: string | null;
+  accentHex: string;
+}
+
 export type DivisionClassification =
   | "Active Services"
   | "Registered Activity Area"
@@ -391,10 +404,24 @@ export const COMPANY_CONFIG = {
     portraitPath: null as string | null,
     isConfigurablePlaceholder: true,
   },
+  roles: [
+    {
+      id: "founder-managing-visionary",
+      name: "Founder & Managing Visionary",
+      roleTitle: "Founder & Chief Executive Officer",
+      category: "founder_ceo",
+      department: "Executive Leadership",
+      responsibilities:
+        "Guiding Navistara Groups' multidisciplinary roadmap across technology, creative media, logistics, and emerging ventures from Tamil Nadu.",
+      photoUrl: null,
+      accentHex: "#D4AF37",
+    },
+  ] satisfies CompanyRole[],
   contact: {
     heading: "Let’s Build Something Extraordinary.",
     // Configure verified business email / phone / office hours here:
-    businessEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL || "",
+    businessEmail:
+      process.env.NEXT_PUBLIC_CONTACT_EMAIL || "navistaragroups@gmail.com",
     businessPhone: process.env.NEXT_PUBLIC_CONTACT_PHONE || "",
     regionLabel: "Tamil Nadu, India",
   },

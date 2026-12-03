@@ -17,10 +17,12 @@ import { InnovationSection } from "@/components/sections/InnovationSection";
 import { VisionMissionSection } from "@/components/sections/VisionMissionSection";
 import { RegistrationSection } from "@/components/sections/RegistrationSection";
 import { FounderSection } from "@/components/sections/FounderSection";
+import { RolesSection } from "@/components/sections/RolesSection";
 import { ContactSection } from "@/components/sections/ContactSection";
 import {
   COMPANY_CONFIG,
   type BusinessDivision,
+  type CompanyRole,
   type InnovationProject,
 } from "@/config/company";
 
@@ -46,11 +48,15 @@ const CinematicJourney = dynamic(
 interface PageExperienceProps {
   initialDivisions?: BusinessDivision[];
   initialProjects?: InnovationProject[];
+  initialRoles?: CompanyRole[];
+  realtimeStatus?: string;
 }
 
 export function PageExperience({
   initialDivisions = COMPANY_CONFIG.divisions,
   initialProjects = COMPANY_CONFIG.projects.items,
+  initialRoles = COMPANY_CONFIG.roles,
+  realtimeStatus,
 }: PageExperienceProps) {
   const [loaderDone, setLoaderDone] = useState(false);
   const [navVisible, setNavVisible] = useState(false);
@@ -126,7 +132,7 @@ export function PageExperience({
         className="relative bg-space text-pure"
       >
         <CinematicJourney
-          divisions={initialDivisions}
+          roles={initialRoles}
           onPhaseChange={handlePhaseChange}
           onJumpToSection={jumpToSection}
         />
@@ -137,6 +143,7 @@ export function PageExperience({
         <VisionMissionSection />
         <RegistrationSection />
         <FounderSection />
+        <RolesSection roles={initialRoles} realtimeStatus={realtimeStatus} />
         <ContactSection divisions={initialDivisions} />
       </motion.main>
 

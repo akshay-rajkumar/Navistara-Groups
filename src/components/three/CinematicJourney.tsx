@@ -7,14 +7,17 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
   ArrowDown,
+  Briefcase,
   Building2,
   Compass,
+  Crown,
   MapPin,
   Sparkles,
 } from "lucide-react";
-import { COMPANY_CONFIG, type BusinessDivision } from "@/config/company";
+import { COMPANY_CONFIG, type CompanyRole } from "@/config/company";
 import { useMotionSettings } from "@/components/ui/MotionContext";
 import { MagneticButton } from "@/components/ui/MagneticButton";
+import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
 import { EarthStage, latLonToVector3 } from "./EarthStage";
 import { CampusAndLobbyStage } from "./CampusAndLobbyStage";
 import { WebGLErrorBoundary } from "./WebGLErrorBoundary";
@@ -145,13 +148,125 @@ function CameraDirector({ progressRef }: CameraDirectorProps) {
 }
 
 interface CinematicJourneyProps {
-  divisions?: BusinessDivision[];
+  roles?: CompanyRole[];
   onPhaseChange?: (progress: number) => void;
   onJumpToSection: (sectionId: string) => void;
 }
 
+function RoleMarqueeCard({
+  role,
+  onSelect,
+}: {
+  role: CompanyRole;
+  onSelect: () => void;
+}) {
+  const isExecutive = role.category === "founder_ceo";
+  const accentColor = role.accentHex || "#D4AF37";
+
+  return (
+    <div className="group pointer-events-auto relative h-[212px] w-64 shrink-0 sm:w-72 hover:z-30 focus-within:z-30">
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-label={`${role.name} — ${role.roleTitle}`}
+        className="glass-panel absolute bottom-0 left-1/2 flex w-64 -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-electric/30 text-left transition-all duration-300 ease-out group-hover:w-72 group-hover:-translate-y-2 group-hover:border-gold/75 group-hover:bg-midnight/95 group-hover:shadow-[0_24px_60px_rgba(5,5,8,0.92),0_0_28px_rgba(212,175,55,0.22)] group-focus-within:w-72 group-focus-within:-translate-y-2 group-focus-within:border-gold/75 group-focus-within:bg-midnight/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric sm:w-72 sm:group-hover:w-[22rem] sm:group-focus-within:w-[22rem]"
+      >
+        {/* Employee / Leadership Portrait + Top Badge Only (default state) */}
+        <div className="relative h-[212px] w-full shrink-0 overflow-hidden border-b border-transparent bg-midnight/75 transition-all duration-300 ease-out group-hover:h-48 group-hover:border-pure/10 group-focus-within:h-48 group-focus-within:border-pure/10">
+          {role.photoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={role.photoUrl}
+              alt={`${role.name} — ${role.roleTitle}`}
+              className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
+            />
+          ) : (
+            <div className="relative flex h-full w-full items-center justify-center">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background: `radial-gradient(circle at 50% 45%, ${accentColor}26, transparent 70%)`,
+                }}
+              />
+              <NavistaraLogo
+                size={76}
+                glow
+                className="transition-transform duration-300 group-hover:scale-110 group-focus-within:scale-110"
+              />
+            </div>
+          )}
+
+          <div className="absolute left-3 top-3">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider backdrop-blur-md ${
+                isExecutive
+                  ? "border-gold/55 bg-space/80 text-gold"
+                  : "border-electric/50 bg-space/80 text-[#9bc0ff]"
+              }`}
+            >
+              {isExecutive ? (
+                <Crown className="h-2.5 w-2.5" />
+              ) : (
+                <Briefcase className="h-2.5 w-2.5" />
+              )}
+              <span>{isExecutive ? "CEO & Founders" : "Employee"}</span>
+            </span>
+          </div>
+
+          <span
+            className="absolute right-3.5 top-3.5 h-2 w-2 rounded-full"
+            style={{
+              backgroundColor: accentColor,
+              boxShadow: `0 0 10px ${accentColor}`,
+            }}
+          />
+        </div>
+
+        {/* Full Details — Revealed Smoothly on Hover / Focus */}
+        <div className="grid grid-rows-[0fr] opacity-0 transition-all duration-300 ease-out group-hover:grid-rows-[1fr] group-hover:opacity-100 group-focus-within:grid-rows-[1fr] group-focus-within:opacity-100">
+          <div className="overflow-hidden">
+            <div className="flex flex-col p-4 sm:p-5">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-platinum/70">
+                {role.department || "Navistara Groups"}
+              </div>
+              <div className="mt-1 font-display text-base font-bold text-pure transition-colors group-hover:text-gold group-focus-within:text-gold sm:text-lg">
+                {role.name}
+              </div>
+              <p
+                className="mt-0.5 font-display text-xs font-semibold"
+                style={{ color: accentColor }}
+              >
+                {role.roleTitle}
+              </p>
+
+              <div className="mt-3 border-t border-pure/10 pt-2.5">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-platinum/55">
+                  Role in the Company
+                </p>
+                <p className="mt-1 max-h-36 overflow-y-auto pr-1 text-xs leading-relaxed text-platinum/90">
+                  {role.responsibilities}
+                </p>
+              </div>
+
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-pure/10 pt-2.5 text-[10px] uppercase tracking-wider text-electric">
+                <span className="truncate text-gold">
+                  {role.department || "Team Profile"}
+                </span>
+                <span className="shrink-0 text-platinum/75 group-hover:text-pure group-focus-within:text-pure">
+                  View Roles →
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </button>
+    </div>
+  );
+}
+
 export function CinematicJourney({
-  divisions = COMPANY_CONFIG.divisions,
+  roles = COMPANY_CONFIG.roles,
   onPhaseChange,
   onJumpToSection,
 }: CinematicJourneyProps) {
@@ -159,6 +274,14 @@ export function CinematicJourney({
   const progressRef = useRef(0);
   const [uiProgress, setUiProgress] = useState(0);
   const { reducedMotion, webglSupported, isMobile } = useMotionSettings();
+
+  // Repeat published roles so the seamless -50% marquee always spans wide viewports
+  const marqueeRoles = useMemo(() => {
+    if (roles.length === 0) return [];
+    const repeatCount = Math.max(1, Math.ceil(6 / roles.length));
+    const halfTrack = Array.from({ length: repeatCount }, () => roles).flat();
+    return [...halfTrack, ...halfTrack];
+  }, [roles]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -431,50 +554,22 @@ export function CinematicJourney({
           </div>
         )}
 
-        {/* Lobby Interior Reveal Overlay with Automatic Moving Division Gallery */}
+        {/* Lobby Interior Reveal Overlay with Automatic Moving Leadership & Team Gallery */}
         {isLobbyPhase && (
           <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-end pb-8 md:pb-12">
             {/* Automatic Scrolling Moving Gallery */}
-            {divisions.length > 0 && (
+            {marqueeRoles.length > 0 && (
               <div
-                aria-label="Navistara business divisions gallery"
-                className="pointer-events-auto relative w-full overflow-hidden py-4 [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
+                aria-label="Navistara leadership and team gallery"
+                className="pointer-events-none relative -mt-72 w-full overflow-x-clip pt-72 pb-4 [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
               >
                 <div className="animate-marquee-gallery gap-4 px-4">
-                  {[...divisions, ...divisions].map((div, idx) => (
-                    <button
-                      key={`${div.id}-${idx}`}
-                      type="button"
-                      onClick={() => onJumpToSection("ecosystem")}
-                      className="group glass-panel flex w-64 shrink-0 flex-col justify-between rounded-2xl border border-electric/30 p-4 text-left transition-all duration-300 hover:-translate-y-1 hover:border-gold/70 hover:bg-midnight/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric sm:w-72 sm:p-5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-semibold tracking-widest text-gold">
-                          {div.code}
-                        </span>
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{
-                            backgroundColor: div.accentHex,
-                            boxShadow: `0 0 10px ${div.accentHex}`,
-                          }}
-                        />
-                      </div>
-                      <div className="mt-3">
-                        <div className="font-display text-base font-bold text-pure transition group-hover:text-gold sm:text-lg">
-                          {div.name}
-                        </div>
-                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-platinum/80">
-                          “{div.tagline}”
-                        </p>
-                      </div>
-                      <div className="mt-3 flex items-center justify-between border-t border-pure/10 pt-2.5 text-[10px] uppercase tracking-wider text-electric">
-                        <span>{div.classifications[0]}</span>
-                        <span className="text-platinum/65 group-hover:text-pure">
-                          Explore →
-                        </span>
-                      </div>
-                    </button>
+                  {marqueeRoles.map((role, idx) => (
+                    <RoleMarqueeCard
+                      key={`${role.id}-${idx}`}
+                      role={role}
+                      onSelect={() => onJumpToSection("roles")}
+                    />
                   ))}
                 </div>
               </div>
@@ -491,7 +586,7 @@ export function CinematicJourney({
                   {COMPANY_CONFIG.campus.lobbyStatement}
                 </p>
                 <p className="mt-1.5 text-xs text-platinum/75">
-                  Hover or select any division card above, or continue scrolling to explore Navistara Groups.
+                  Hover any team card above for full details, select to view all roles, or continue scrolling to explore Navistara Groups.
                 </p>
               </div>
             </div>

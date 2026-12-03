@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getAdminSession } from "@/lib/admin-auth";
-import { deleteProject, isDatabaseConfigured } from "@/lib/db";
+import { deleteProject } from "@/lib/db";
 
 export async function DELETE(
   _request: NextRequest,
@@ -12,13 +12,6 @@ export async function DELETE(
     return NextResponse.json(
       { ok: false, message: "Unauthorized." },
       { status: 401 }
-    );
-  }
-
-  if (!isDatabaseConfigured()) {
-    return NextResponse.json(
-      { ok: false, message: "DATABASE_URL is not configured." },
-      { status: 503 }
     );
   }
 

@@ -3,7 +3,6 @@ import { revalidatePath } from "next/cache";
 import { getAdminSession } from "@/lib/admin-auth";
 import {
   getAdminCards,
-  isDatabaseConfigured,
   resetCardsToDefaults,
 } from "@/lib/db";
 
@@ -47,17 +46,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (!isDatabaseConfigured()) {
-    return NextResponse.json(
-      {
-        ok: false,
-        message:
-          "DATABASE_URL is not configured. Add your PostgreSQL or Supabase connection string first.",
-      },
-      { status: 503 }
-    );
-  }
-
   try {
     const body = (await request.json().catch(() => ({}))) as {
       action?: string;
@@ -65,6 +53,7 @@ export async function POST(request: NextRequest) {
     if (body.action === "reset_defaults") {
       await resetCardsToDefaults(session.email);
       revalidatePath("/");
+      revalidatePath("/roles");
       const payload = await getAdminCards();
       return NextResponse.json({ ok: true, ...payload });
     }

@@ -1,15 +1,18 @@
-import { PageExperience } from "@/components/layout/PageExperience";
-import { getPublicCards } from "@/lib/db";
+import { LiveHomeExperience } from "@/components/realtime/LiveContentBridges";
+import { loadLivePublicCards } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const { divisions, projects } = await getPublicCards();
+  const { divisions, projects, roles, sealedQueries } =
+    await loadLivePublicCards();
 
   return (
-    <PageExperience
+    <LiveHomeExperience
       initialDivisions={divisions}
       initialProjects={projects}
+      initialRoles={roles}
+      sealedQueries={sealedQueries}
     />
   );
 }

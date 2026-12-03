@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getAdminSession } from "@/lib/admin-auth";
 import {
-  isDatabaseConfigured,
   upsertProject,
   type ManagedProject,
 } from "@/lib/db";
@@ -28,17 +27,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { ok: false, message: "Unauthorized." },
       { status: 401 }
-    );
-  }
-
-  if (!isDatabaseConfigured()) {
-    return NextResponse.json(
-      {
-        ok: false,
-        message:
-          "DATABASE_URL is not configured. Configure PostgreSQL / Supabase to persist admin edits.",
-      },
-      { status: 503 }
     );
   }
 

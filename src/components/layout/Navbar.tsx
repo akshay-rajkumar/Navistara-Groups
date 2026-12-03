@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Menu, Sparkles, X } from "lucide-react";
 import { COMPANY_CONFIG } from "@/config/company";
 import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
@@ -12,17 +13,19 @@ interface NavbarProps {
   onNavigate?: (id: string) => void;
 }
 
-const NAV_ITEMS = [
+const NAV_ITEMS: Array<{ id?: string; href?: string; label: string }> = [
   { id: "about", label: "About" },
   { id: "ecosystem", label: "Ecosystem" },
   { id: "innovation", label: "Innovation" },
   { id: "vision", label: "Vision" },
+  { href: "/roles", label: "Roles" },
   { id: "registration", label: "Registration" },
   { id: "contact", label: "Contact" },
 ];
 
 export function Navbar({ visible, onNavigate }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const pathname = usePathname();
   const { reducedMotion, setReducedMotion } = useMotionSettings();
 
   const handleLinkClick = (id: string) => {
@@ -63,17 +66,39 @@ export function Navbar({ visible, onNavigate }: NavbarProps) {
         </Link>
 
         {/* Desktop Links */}
-        <div className="hidden lg:flex items-center gap-7">
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleLinkClick(item.id)}
-              className="text-xs font-medium uppercase tracking-[0.14em] text-platinum transition hover:text-pure focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric rounded px-1 py-0.5"
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="hidden lg:flex items-center gap-6">
+          {NAV_ITEMS.map((item) =>
+            item.href ? (
+              <Link
+                key={item.label}
+                href={item.href}
+                className={`text-xs font-medium uppercase tracking-[0.14em] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric rounded px-1.5 py-0.5 ${
+                  pathname === item.href
+                    ? "text-gold"
+                    : "text-platinum hover:text-pure"
+                }`}
+              >
+                {item.label}
+              </Link>
+            ) : onNavigate ? (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleLinkClick(item.id!)}
+                className="text-xs font-medium uppercase tracking-[0.14em] text-platinum transition hover:text-pure focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric rounded px-1 py-0.5"
+              >
+                {item.label}
+              </button>
+            ) : (
+              <Link
+                key={item.id}
+                href={`/#${item.id}`}
+                className="text-xs font-medium uppercase tracking-[0.14em] text-platinum transition hover:text-pure focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric rounded px-1 py-0.5"
+              >
+                {item.label}
+              </Link>
+            )
+          )}
         </div>
 
         {/* Right Controls */}
@@ -97,13 +122,22 @@ export function Navbar({ visible, onNavigate }: NavbarProps) {
             <span>{reducedMotion ? "Lite Motion" : "3D Mode"}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleLinkClick("contact")}
-            className="hidden md:inline-flex rounded-full bg-electric px-4 py-1.5 text-xs font-medium text-pure transition hover:bg-[#4e8aff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric"
-          >
-            Partner With Us
-          </button>
+          {onNavigate ? (
+            <button
+              type="button"
+              onClick={() => handleLinkClick("contact")}
+              className="hidden md:inline-flex rounded-full bg-electric px-4 py-1.5 text-xs font-medium text-pure transition hover:bg-[#4e8aff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric"
+            >
+              Partner With Us
+            </button>
+          ) : (
+            <Link
+              href="/#contact"
+              className="hidden md:inline-flex rounded-full bg-electric px-4 py-1.5 text-xs font-medium text-pure transition hover:bg-[#4e8aff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric"
+            >
+              Partner With Us
+            </Link>
+          )}
 
           <button
             type="button"
@@ -121,16 +155,40 @@ export function Navbar({ visible, onNavigate }: NavbarProps) {
       {mobileOpen && (
         <div className="mx-4 mt-2 rounded-2xl border border-platinum/15 bg-space/95 p-5 backdrop-blur-2xl lg:hidden shadow-2xl">
           <div className="flex flex-col gap-3">
-            {NAV_ITEMS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleLinkClick(item.id)}
-                className="rounded-xl px-3 py-2.5 text-left text-sm font-medium tracking-wide text-platinum transition hover:bg-midnight hover:text-pure"
-              >
-                {item.label}
-              </button>
-            ))}
+            {NAV_ITEMS.map((item) =>
+              item.href ? (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  className={`rounded-xl px-3 py-2.5 text-left text-sm font-medium tracking-wide transition hover:bg-midnight ${
+                    pathname === item.href
+                      ? "text-gold bg-midnight/60"
+                      : "text-platinum hover:text-pure"
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              ) : onNavigate ? (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleLinkClick(item.id!)}
+                  className="rounded-xl px-3 py-2.5 text-left text-sm font-medium tracking-wide text-platinum transition hover:bg-midnight hover:text-pure"
+                >
+                  {item.label}
+                </button>
+              ) : (
+                <Link
+                  key={item.id}
+                  href={`/#${item.id}`}
+                  onClick={() => setMobileOpen(false)}
+                  className="rounded-xl px-3 py-2.5 text-left text-sm font-medium tracking-wide text-platinum transition hover:bg-midnight hover:text-pure"
+                >
+                  {item.label}
+                </Link>
+              )
+            )}
             <button
               type="button"
               onClick={() => {

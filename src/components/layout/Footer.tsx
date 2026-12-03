@@ -54,6 +54,11 @@ export function Footer() {
                   </Link>
                 </li>
                 <li>
+                  <Link href="/roles" className="hover:text-pure transition">
+                    Company Roles & Team
+                  </Link>
+                </li>
+                <li>
                   <Link href="/careers" className="hover:text-pure transition">
                     Careers
                   </Link>
@@ -89,6 +94,16 @@ export function Footer() {
             <h3 className="text-xs font-semibold uppercase tracking-widest text-gold">
               Connect
             </h3>
+            {COMPANY_CONFIG.contact.businessEmail && (
+              <p className="text-sm">
+                <a
+                  href={`mailto:${COMPANY_CONFIG.contact.businessEmail}`}
+                  className="text-electric hover:text-gold transition"
+                >
+                  {COMPANY_CONFIG.contact.businessEmail}
+                </a>
+              </p>
+            )}
             {COMPANY_CONFIG.socialLinks.length > 0 ? (
               <ul className="space-y-2 text-sm text-platinum/80">
                 {COMPANY_CONFIG.socialLinks.map((social) => (
@@ -106,8 +121,7 @@ export function Footer() {
               </ul>
             ) : (
               <p className="text-xs leading-relaxed text-platinum/55">
-                Official social channels can be added in{" "}
-                <code className="text-platinum/75">src/config/company.ts</code>.
+                {COMPANY_CONFIG.registration.registeredLocation}
               </p>
             )}
           </div>

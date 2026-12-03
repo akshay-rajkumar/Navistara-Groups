@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
     formats: ["image/avif", "image/webp"],
     unoptimized: false,
   },
+  serverExternalPackages: ["@neon/config", "pg", "ws", "nodemailer"],
   transpilePackages: ["three"],
   poweredByHeader: false,
 };

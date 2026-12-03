@@ -4,6 +4,7 @@ import "./globals.css";
 import { COMPANY_CONFIG } from "@/config/company";
 import { MotionProvider } from "@/components/ui/MotionContext";
 import { CursorGlow } from "@/components/ui/CursorGlow";
+import { RealtimeRoot } from "@/components/realtime/RealtimeRoot";
 
 const spaceGrotesk = localFont({
   src: "../../node_modules/@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2",
@@ -93,8 +94,10 @@ export default function RootLayout({
           Skip to main content
         </a>
         <MotionProvider>
-          <CursorGlow />
-          {children}
+          <RealtimeRoot>
+            <CursorGlow />
+            {children}
+          </RealtimeRoot>
         </MotionProvider>
       </body>
     </html>

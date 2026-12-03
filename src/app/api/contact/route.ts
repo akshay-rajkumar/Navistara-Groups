@@ -1,4 +1,12 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { createInquiry, updateInquiryDelivery } from "@/lib/db";
+import {
+  getMailConfigSummary,
+  sendInquiryViaGmailSmtp,
+  sendInquiryViaResend,
+  sendInquiryViaWebhook,
+} from "@/lib/mail";
 
 interface ContactPayload {
   fullName: string;
@@ -98,119 +106,96 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Real backend transport integration: Webhook or Resend API
-  const webhookUrl = process.env.CONTACT_WEBHOOK_URL;
-  const resendKey = process.env.RESEND_API_KEY;
-  const recipientEmail = process.env.CONTACT_TO_EMAIL;
+  const mailCfg = getMailConfigSummary();
+  const recipientEmail = mailCfg.recipientEmail;
+  const inquiryId = `inq_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
 
-  if (webhookUrl) {
-    try {
-      const upstream = await fetch(webhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          source: "navistara-groups-website",
-          submittedAt: new Date().toISOString(),
-          fullName,
-          email,
-          phone,
-          companyName,
-          division,
-          message,
-        }),
-      });
-      if (!upstream.ok) {
-        return NextResponse.json(
-          {
-            ok: false,
-            code: "UPSTREAM_FAILED",
-            message:
-              "Unable to reach the configured inquiry webhook right now. Please try again later.",
-          },
-          { status: 502 }
-        );
-      }
-      return NextResponse.json({
-        ok: true,
-        delivered: true,
-        message: "Your inquiry has been delivered to Navistara Groups.",
-      });
-    } catch {
-      return NextResponse.json(
-        {
-          ok: false,
-          code: "UPSTREAM_ERROR",
-          message: "Failed to connect to the inquiry delivery service.",
-        },
-        { status: 502 }
-      );
-    }
+  // Persist every valid inquiry so it is always visible in the Admin Panel
+  try {
+    await createInquiry({
+      id: inquiryId,
+      fullName,
+      senderEmail: email,
+      phone,
+      companyName,
+      division,
+      message,
+      recipientEmail,
+    });
+  } catch (err) {
+    console.error("[contact] Failed to persist inquiry:", err);
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "STORAGE_ERROR",
+        message: "Unable to record your inquiry right now. Please try again.",
+      },
+      { status: 500 }
+    );
   }
 
-  if (resendKey && recipientEmail) {
-    try {
-      const fromAddress =
-        process.env.RESEND_FROM_EMAIL ||
-        "Navistara Website <onboarding@resend.dev>";
-      const upstream = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [recipientEmail],
-          reply_to: email,
-          subject: `[Navistara Inquiry] ${division} — ${fullName}`,
-          text: [
-            `Full Name: ${fullName}`,
-            `Email: ${email}`,
-            `Phone: ${phone || "Not provided"}`,
-            `Company: ${companyName || "Not provided"}`,
-            `Division: ${division}`,
-            "",
-            "Message:",
-            message,
-          ].join("\n"),
-        }),
-      });
-      if (!upstream.ok) {
-        return NextResponse.json(
-          {
-            ok: false,
-            code: "EMAIL_PROVIDER_FAILED",
-            message:
-              "The mail provider rejected the request. Please verify server mail credentials.",
-          },
-          { status: 502 }
-        );
-      }
-      return NextResponse.json({
-        ok: true,
-        delivered: true,
-        message: "Your inquiry has been sent to Navistara Groups.",
-      });
-    } catch {
-      return NextResponse.json(
-        {
-          ok: false,
-          code: "EMAIL_PROVIDER_ERROR",
-          message: "Unable to send email through the configured provider.",
-        },
-        { status: 502 }
-      );
-    }
+  if (mailCfg.activeTransport === "none") {
+    await updateInquiryDelivery(
+      inquiryId,
+      "not_configured",
+      "Configure RESEND_API_KEY, SMTP_PASS, or CONTACT_WEBHOOK_URL."
+    ).catch(() => {});
+
+    return NextResponse.json(
+      {
+        ok: false,
+        savedToAdmin: true,
+        inquiryId,
+        code: "BACKEND_NOT_CONFIGURED",
+        message:
+          "Your inquiry was saved to the Admin Panel, but email forwarding is not connected yet (configure RESEND_API_KEY).",
+      },
+      { status: 503 }
+    );
   }
 
-  // Strictly refuse to simulate a fake success when no backend transport is configured
-  return NextResponse.json(
-    {
-      ok: false,
-      code: "BACKEND_NOT_CONFIGURED",
-      message:
-        "No live mail or webhook backend is connected to this environment yet. Configure CONTACT_WEBHOOK_URL or RESEND_API_KEY + CONTACT_TO_EMAIL to enable direct submissions.",
-    },
-    { status: 503 }
-  );
+  const emailPayload = {
+    inquiryId,
+    fullName,
+    senderEmail: email,
+    phone,
+    companyName,
+    division,
+    message,
+    recipientEmail,
+  };
+
+  try {
+    if (mailCfg.activeTransport === "resend") {
+      await sendInquiryViaResend(emailPayload);
+    } else if (mailCfg.activeTransport === "smtp") {
+      await sendInquiryViaGmailSmtp(emailPayload);
+    } else {
+      await sendInquiryViaWebhook(emailPayload);
+    }
+
+    await updateInquiryDelivery(inquiryId, "sent", null).catch(() => {});
+    return NextResponse.json({
+      ok: true,
+      delivered: true,
+      inquiryId,
+      message: `Your inquiry has been sent to ${recipientEmail}.`,
+    });
+  } catch (err) {
+    const errMsg =
+      err instanceof Error ? err.message : "Email delivery failed.";
+    await updateInquiryDelivery(inquiryId, "failed", errMsg).catch(() => {});
+    console.error(`[contact] ${mailCfg.activeTransport} delivery error:`, errMsg);
+    return NextResponse.json(
+      {
+        ok: false,
+        savedToAdmin: true,
+        inquiryId,
+        code: "EMAIL_PROVIDER_FAILED",
+        message:
+          "Your inquiry was saved in the Admin Panel, but email forwarding failed. Please check the delivery note in /admin.",
+      },
+      { status: 502 }
+    );
+  }
 }

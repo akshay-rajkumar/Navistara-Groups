@@ -4,34 +4,61 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Briefcase,
   CheckCircle2,
+  Crown,
   Database,
   Eye,
   EyeOff,
   ExternalLink,
+  ImagePlus,
   Layers,
   Lock,
   LogOut,
+  Mail,
   Pencil,
   Plus,
+  Radio,
   RefreshCw,
   Save,
   ShieldCheck,
+  Sparkles,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
+import type { SealedLiveQuery } from "@neon/realtime/client";
 import type {
   BusinessDivision,
   DivisionClassification,
   ProjectStatus,
+  RoleCategory,
 } from "@/config/company";
-import type { ManagedDivision, ManagedProject } from "@/lib/db";
+import type {
+  ContactInquiry,
+  InquiryStatus,
+  ManagedDivision,
+  ManagedProject,
+  ManagedRole,
+} from "@/lib/db";
+import type { MailConfigSummary } from "@/lib/mail";
+import type { NeonServiceStatus } from "@/lib/neon";
 import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
+import { AdminMailTab } from "@/components/admin/AdminMailTab";
 
 interface AdminDashboardProps {
   initialSessionEmail: string | null;
   authConfigured: boolean;
   dbConfigured: boolean;
+  neonStatus?: NeonServiceStatus;
+}
+
+interface AiGatewayUiState {
+  configured: boolean;
+  totalCount: number;
+  enabledModels: Array<{ id: string; name: string; ownedBy: string }>;
+  unavailableReason: string | null;
+  recoveryUrl: string | null;
 }
 
 const DIVISION_ICONS: BusinessDivision["iconName"][] = [
@@ -89,10 +116,54 @@ function emptyProject(nextSort: number): ManagedProject {
   };
 }
 
+function emptyRole(nextSort: number): ManagedRole {
+  return {
+    id: "",
+    name: "",
+    roleTitle: "",
+    category: "employee",
+    department: "",
+    responsibilities: "",
+    photoUrl: null,
+    accentHex: "#397BFF",
+    sortOrder: nextSort,
+    isPublished: true,
+  };
+}
+
+async function compressPortraitFile(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not read selected image."));
+      el.src = objectUrl;
+    });
+    const maxW = 640;
+    const maxH = 800;
+    const scale = Math.min(1, maxW / img.width, maxH / img.height);
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas context unavailable.");
+    ctx.drawImage(img, 0, 0, width, height);
+    const webp = canvas.toDataURL("image/webp", 0.84);
+    if (webp.startsWith("data:image/webp")) return webp;
+    return canvas.toDataURL("image/jpeg", 0.85);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export function AdminDashboard({
   initialSessionEmail,
   authConfigured,
   dbConfigured: initialDbConfigured,
+  neonStatus,
 }: AdminDashboardProps) {
   const [sessionEmail, setSessionEmail] = useState<string | null>(
     initialSessionEmail
@@ -107,11 +178,18 @@ export function AdminDashboard({
   const [loginError, setLoginError] = useState<string | null>(null);
 
   // CMS State
-  const [activeTab, setActiveTab] = useState<"divisions" | "projects">(
-    "divisions"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "divisions" | "projects" | "roles" | "mail"
+  >("divisions");
+  const [roleFilter, setRoleFilter] = useState<"all" | RoleCategory>("all");
   const [divisions, setDivisions] = useState<ManagedDivision[]>([]);
   const [projects, setProjects] = useState<ManagedProject[]>([]);
+  const [roles, setRoles] = useState<ManagedRole[]>([]);
+  const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
+  const [mailConfig, setMailConfig] = useState<MailConfigSummary | null>(null);
+  const [sealedInquiriesQuery, setSealedInquiriesQuery] =
+    useState<SealedLiveQuery<ContactInquiry> | null>(null);
+  const [loadingInquiries, setLoadingInquiries] = useState(false);
   const [loadingCards, setLoadingCards] = useState(false);
   const [toast, setToast] = useState<{
     type: "ok" | "err";
@@ -126,7 +204,45 @@ export function AdminDashboard({
     null
   );
   const [projectObjectivesText, setProjectObjectivesText] = useState("");
+  const [editingRole, setEditingRole] = useState<ManagedRole | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Neon AI Gateway state
+  const [aiStatus, setAiStatus] = useState<AiGatewayUiState | null>(null);
+  const [selectedAiModel, setSelectedAiModel] = useState<string>("gpt-5-mini");
+  const [aiDrafting, setAiDrafting] = useState(false);
+  const [aiNotice, setAiNotice] = useState<{
+    text: string;
+    recoveryUrl?: string | null;
+  } | null>(null);
+
+  const loadAiModels = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/ai/models", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.ok) {
+        setAiStatus({
+          configured: Boolean(data.configured),
+          totalCount: Number(data.totalCount ?? 0),
+          enabledModels: Array.isArray(data.enabledModels)
+            ? data.enabledModels
+            : [],
+          unavailableReason: data.unavailableReason ?? null,
+          recoveryUrl: data.recoveryUrl ?? null,
+        });
+        if (
+          Array.isArray(data.enabledModels) &&
+          data.enabledModels.length > 0
+        ) {
+          setSelectedAiModel(data.enabledModels[0].id);
+        }
+      }
+    } catch {
+      // ignore transient AI status check errors
+    }
+  }, []);
 
   const loadCards = useCallback(async () => {
     setLoadingCards(true);
@@ -136,6 +252,7 @@ export function AdminDashboard({
       if (res.ok && data.ok) {
         setDivisions(data.divisions || []);
         setProjects(data.projects || []);
+        setRoles(data.roles || []);
         setDbConfigured(Boolean(data.dbConfigured));
       } else {
         setToast({
@@ -153,11 +270,110 @@ export function AdminDashboard({
     }
   }, []);
 
+  const loadInquiries = useCallback(async () => {
+    setLoadingInquiries(true);
+    try {
+      const res = await fetch("/api/admin/inquiries", { cache: "no-store" });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setInquiries(Array.isArray(data.inquiries) ? data.inquiries : []);
+        setMailConfig(data.mailConfig ?? null);
+        setSealedInquiriesQuery(data.sealedInquiriesQuery ?? null);
+      }
+    } catch {
+      // ignore transient network errors on background mail load
+    } finally {
+      setLoadingInquiries(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (sessionEmail) {
       loadCards();
+      loadInquiries();
+      loadAiModels();
     }
-  }, [sessionEmail, loadCards]);
+  }, [sessionEmail, loadCards, loadInquiries, loadAiModels]);
+
+  const handleInquiryStatusChange = async (
+    id: string,
+    status: InquiryStatus
+  ) => {
+    const res = await fetch(`/api/admin/inquiries/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      setInquiries((prev) =>
+        prev.map((item) => (item.id === id ? data.inquiry : item))
+      );
+      setToast({ type: "ok", text: `Inquiry marked as ${status}.` });
+    } else {
+      setToast({
+        type: "err",
+        text: data.message || "Could not update inquiry status.",
+      });
+    }
+  };
+
+  const handleInquiryDelete = async (id: string, senderName: string) => {
+    if (!window.confirm(`Delete inquiry from "${senderName}" permanently?`))
+      return;
+    const res = await fetch(`/api/admin/inquiries/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      setInquiries((prev) => prev.filter((item) => item.id !== id));
+      setToast({ type: "ok", text: `Deleted inquiry from "${senderName}".` });
+    } else {
+      setToast({
+        type: "err",
+        text: data.message || "Could not delete inquiry.",
+      });
+    }
+  };
+
+  const draftWithAi = async (
+    kind: "role" | "division" | "project",
+    context: Record<string, string | undefined>,
+    onText: (text: string) => void
+  ) => {
+    setAiNotice(null);
+    setAiDrafting(true);
+    try {
+      const res = await fetch("/api/admin/ai/draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind,
+          model: selectedAiModel,
+          context,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok && typeof data.text === "string") {
+        onText(data.text);
+        setToast({
+          type: "ok",
+          text: `Drafted copy via Neon AI Gateway (${data.model}).`,
+        });
+      } else {
+        setAiNotice({
+          text: data.message || "AI Gateway draft unavailable.",
+          recoveryUrl: data.recoveryUrl ?? null,
+        });
+      }
+    } catch {
+      setAiNotice({
+        text: "Network error while contacting Neon AI Gateway.",
+      });
+    } finally {
+      setAiDrafting(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -191,16 +407,26 @@ export function AdminDashboard({
     setSessionEmail(null);
     setDivisions([]);
     setProjects([]);
+    setRoles([]);
+    setInquiries([]);
+    setSealedInquiriesQuery(null);
   };
 
   const openDivisionEditor = (div: ManagedDivision) => {
+    setAiNotice(null);
     setEditingDivision({ ...div });
     setDivisionHighlightsText((div.highlights || []).join("\n"));
   };
 
   const openProjectEditor = (proj: ManagedProject) => {
+    setAiNotice(null);
     setEditingProject({ ...proj });
     setProjectObjectivesText((proj.objectives || []).join("\n"));
+  };
+
+  const openRoleEditor = (role: ManagedRole) => {
+    setAiNotice(null);
+    setEditingRole({ ...role });
   };
 
   const saveDivision = async (e: React.FormEvent) => {
@@ -353,10 +579,100 @@ export function AdminDashboard({
     }
   };
 
+  const saveRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRole) return;
+    setSaving(true);
+    setToast(null);
+    try {
+      const res = await fetch("/api/admin/roles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editingRole),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setEditingRole(null);
+        setToast({
+          type: "ok",
+          text: `Saved role for "${data.role.name}". Website Roles page updated.`,
+        });
+        await loadCards();
+      } else {
+        setToast({
+          type: "err",
+          text: data.message || "Could not save role card.",
+        });
+      }
+    } catch {
+      setToast({ type: "err", text: "Network error while saving role." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeRole = async (id: string, name: string) => {
+    if (!window.confirm(`Delete role profile "${name}" permanently?`)) return;
+    setToast(null);
+    const res = await fetch(`/api/admin/roles/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      setToast({ type: "ok", text: `Deleted role "${name}".` });
+      await loadCards();
+    } else {
+      setToast({ type: "err", text: data.message || "Delete failed." });
+    }
+  };
+
+  const toggleRoleVisibility = async (role: ManagedRole) => {
+    setToast(null);
+    const res = await fetch("/api/admin/roles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...role, isPublished: !role.isPublished }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      setToast({
+        type: "ok",
+        text: `${role.name} is now ${
+          !role.isPublished ? "visible on the live site" : "hidden from public view"
+        }.`,
+      });
+      await loadCards();
+    } else {
+      setToast({ type: "err", text: data.message || "Update failed." });
+    }
+  };
+
+  const handleRolePhotoUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !editingRole) return;
+    setUploadingPhoto(true);
+    setToast(null);
+    try {
+      const dataUrl = await compressPortraitFile(file);
+      setEditingRole((prev) => (prev ? { ...prev, photoUrl: dataUrl } : prev));
+    } catch (err) {
+      setToast({
+        type: "err",
+        text:
+          err instanceof Error ? err.message : "Failed to process portrait image.",
+      });
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = "";
+    }
+  };
+
   const resetDefaults = async () => {
     if (
       !window.confirm(
-        "Reset all Business Ecosystem & Innovation cards in PostgreSQL back to initial company defaults?"
+        "Reset all Business Ecosystem, Innovation & Company Role cards back to initial defaults?"
       )
     ) {
       return;
@@ -371,9 +687,10 @@ export function AdminDashboard({
     if (res.ok && data.ok) {
       setDivisions(data.divisions || []);
       setProjects(data.projects || []);
+      setRoles(data.roles || []);
       setToast({
         type: "ok",
-        text: "Database cards restored to default configuration.",
+        text: "Cards and roles restored to default configuration.",
       });
     } else {
       setToast({ type: "err", text: data.message || "Reset failed." });
@@ -525,10 +842,47 @@ export function AdminDashboard({
               <Database className="h-3.5 w-3.5" />
               <span>
                 {dbConfigured
-                  ? "PostgreSQL / Supabase Connected"
-                  : "DATABASE_URL Not Set"}
+                  ? neonStatus?.branch
+                    ? `Neon Postgres (${neonStatus.branch})`
+                    : "Neon Lakebase Postgres Connected"
+                  : "Local CMS Store Active"}
               </span>
             </span>
+
+            {neonStatus?.realtimeConfigured && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300">
+                <Radio className="h-3.5 w-3.5" />
+                <span>Neon Realtime</span>
+              </span>
+            )}
+
+            {neonStatus?.aiGatewayConfigured && (
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${
+                  aiStatus?.enabledModels.length
+                    ? "border-gold/45 bg-gold/10 text-gold"
+                    : "border-platinum/25 bg-midnight/60 text-platinum/80"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>
+                  {aiStatus?.enabledModels.length
+                    ? `AI Gateway (${aiStatus.enabledModels.length} models)`
+                    : aiStatus?.unavailableReason === "paid_plan_required"
+                    ? "AI Gateway (Credits Needed)"
+                    : "Neon AI Gateway"}
+                </span>
+              </span>
+            )}
+
+            <Link
+              href="/roles"
+              target="_blank"
+              className="inline-flex items-center gap-1.5 rounded-full border border-platinum/20 px-4 py-1.5 text-xs font-medium text-platinum hover:border-gold hover:text-gold transition"
+            >
+              <span>View Roles Page</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
 
             <Link
               href="/"
@@ -550,17 +904,18 @@ export function AdminDashboard({
           </div>
         </header>
 
-        {/* Database Setup Alert if DATABASE_URL missing */}
+        {/* Local Store Info Banner if DATABASE_URL missing */}
         {!dbConfigured && (
-          <div className="rounded-2xl border border-gold/45 bg-gold/10 p-5 flex items-start gap-3 text-sm text-gold">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div className="rounded-2xl border border-gold/35 bg-gold/10 p-4 flex items-start gap-3 text-sm text-gold">
+            <Database className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
               <p className="font-semibold">
-                PostgreSQL / Supabase connection required to persist edits
+                Saving to Local CMS Store (.data/cms-store.json)
               </p>
               <p className="mt-1 text-xs text-gold/85 leading-relaxed">
-                Add <code className="rounded bg-space/60 px-1.5 py-0.5">DATABASE_URL</code> to{" "}
-                <code className="rounded bg-space/60 px-1.5 py-0.5">.env.local</code> (and Vercel Environment Variables). Once connected, tables initialize automatically and only admin-saved cards will display on the public website.
+                Changes save immediately for this server. For multi-instance cloud hosting (e.g. Vercel), add{" "}
+                <code className="rounded bg-space/60 px-1.5 py-0.5">DATABASE_URL</code>{" "}
+                to switch automatically to PostgreSQL / Supabase.
               </p>
             </div>
           </div>
@@ -622,10 +977,41 @@ export function AdminDashboard({
               <Layers className="h-3.5 w-3.5" />
               <span>Innovation Projects ({projects.length})</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("roles")}
+              className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold uppercase tracking-wider transition ${
+                activeTab === "roles"
+                  ? "bg-gold text-space shadow-[0_0_24px_rgba(212,175,55,0.35)]"
+                  : "border border-platinum/20 bg-midnight/40 text-platinum hover:border-gold/50"
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>Company Roles ({roles.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("mail")}
+              className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold uppercase tracking-wider transition ${
+                activeTab === "mail"
+                  ? "bg-electric text-pure shadow-[0_0_24px_rgba(57,123,255,0.35)]"
+                  : "border border-platinum/20 bg-midnight/40 text-platinum hover:border-electric/50"
+              }`}
+            >
+              <Mail className="h-3.5 w-3.5" />
+              <span>Mail & Inquiries ({inquiries.length})</span>
+              {inquiries.some((i) => i.status === "unread") && (
+                <span className="rounded-full bg-gold px-1.5 py-0.5 text-[10px] font-bold text-space">
+                  {inquiries.filter((i) => i.status === "unread").length}
+                </span>
+              )}
+            </button>
           </div>
 
-          <div className="flex flex-wrap gap-2.5">
-            {dbConfigured && (
+          {activeTab !== "mail" && (
+            <div className="flex flex-wrap gap-2.5">
               <button
                 type="button"
                 onClick={resetDefaults}
@@ -634,30 +1020,45 @@ export function AdminDashboard({
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>Restore Defaults</span>
               </button>
-            )}
 
-            <button
-              type="button"
-              disabled={!dbConfigured}
-              onClick={() =>
-                activeTab === "divisions"
-                  ? openDivisionEditor(emptyDivision(divisions.length + 1))
-                  : openProjectEditor(emptyProject(projects.length + 1))
-              }
-              className="inline-flex items-center gap-1.5 rounded-full bg-gold px-5 py-2 text-xs font-bold uppercase tracking-wider text-space transition hover:shadow-[0_0_24px_rgba(212,175,55,0.4)] disabled:opacity-40"
-            >
-              <Plus className="h-4 w-4" />
-              <span>
-                {activeTab === "divisions"
-                  ? "Add Division Card"
-                  : "Add Project Card"}
-              </span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTab === "divisions") {
+                    openDivisionEditor(emptyDivision(divisions.length + 1));
+                  } else if (activeTab === "projects") {
+                    openProjectEditor(emptyProject(projects.length + 1));
+                  } else {
+                    openRoleEditor(emptyRole(roles.length + 1));
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-gold px-5 py-2 text-xs font-bold uppercase tracking-wider text-space transition hover:shadow-[0_0_24px_rgba(212,175,55,0.4)]"
+              >
+                <Plus className="h-4 w-4" />
+                <span>
+                  {activeTab === "divisions"
+                    ? "Add Division Card"
+                    : activeTab === "projects"
+                    ? "Add Project Card"
+                    : "Add Role / Member"}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Cards List */}
-        {loadingCards ? (
+        {activeTab === "mail" ? (
+          <AdminMailTab
+            inquiries={inquiries}
+            sealedQuery={sealedInquiriesQuery}
+            mailConfig={mailConfig}
+            loading={loadingInquiries}
+            onRefresh={loadInquiries}
+            onStatusChange={handleInquiryStatusChange}
+            onDelete={handleInquiryDelete}
+          />
+        ) : loadingCards ? (
           <div className="glass-panel rounded-3xl p-12 text-center text-sm text-platinum">
             Loading managed cards...
           </div>
@@ -703,9 +1104,8 @@ export function AdminDashboard({
                 <div className="mt-5 flex items-center justify-between border-t border-pure/10 pt-4">
                   <button
                     type="button"
-                    disabled={!dbConfigured}
                     onClick={() => toggleDivisionVisibility(div)}
-                    className="inline-flex items-center gap-1 text-xs text-platinum hover:text-pure disabled:opacity-40"
+                    className="inline-flex items-center gap-1 text-xs text-platinum hover:text-pure"
                   >
                     {div.isPublished ? (
                       <>
@@ -723,19 +1123,17 @@ export function AdminDashboard({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      disabled={!dbConfigured}
                       onClick={() => openDivisionEditor(div)}
-                      className="inline-flex items-center gap-1 rounded-full border border-electric/40 bg-electric/10 px-3 py-1 text-xs text-electric hover:bg-electric hover:text-pure transition disabled:opacity-40"
+                      className="inline-flex items-center gap-1 rounded-full border border-electric/40 bg-electric/10 px-3 py-1 text-xs text-electric hover:bg-electric hover:text-pure transition"
                     >
                       <Pencil className="h-3 w-3" />
                       <span>Edit</span>
                     </button>
                     <button
                       type="button"
-                      disabled={!dbConfigured}
                       aria-label={`Delete ${div.name}`}
                       onClick={() => removeDivision(div.id, div.name)}
-                      className="inline-flex items-center justify-center rounded-full border border-red-400/30 p-1.5 text-red-300 hover:bg-red-500/20 disabled:opacity-40"
+                      className="inline-flex items-center justify-center rounded-full border border-red-400/30 p-1.5 text-red-300 hover:bg-red-500/20"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -744,7 +1142,7 @@ export function AdminDashboard({
               </div>
             ))}
           </div>
-        ) : (
+        ) : activeTab === "projects" ? (
           <div className="grid gap-5 md:grid-cols-2">
             {projects.map((proj) => (
               <div
@@ -783,9 +1181,8 @@ export function AdminDashboard({
                 <div className="mt-5 flex items-center justify-between border-t border-pure/10 pt-4">
                   <button
                     type="button"
-                    disabled={!dbConfigured}
                     onClick={() => toggleProjectVisibility(proj)}
-                    className="inline-flex items-center gap-1 text-xs text-platinum hover:text-pure disabled:opacity-40"
+                    className="inline-flex items-center gap-1 text-xs text-platinum hover:text-pure"
                   >
                     {proj.isPublished ? (
                       <>
@@ -803,19 +1200,17 @@ export function AdminDashboard({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      disabled={!dbConfigured}
                       onClick={() => openProjectEditor(proj)}
-                      className="inline-flex items-center gap-1 rounded-full border border-electric/40 bg-electric/10 px-3 py-1 text-xs text-electric hover:bg-electric hover:text-pure transition disabled:opacity-40"
+                      className="inline-flex items-center gap-1 rounded-full border border-electric/40 bg-electric/10 px-3 py-1 text-xs text-electric hover:bg-electric hover:text-pure transition"
                     >
                       <Pencil className="h-3 w-3" />
                       <span>Edit</span>
                     </button>
                     <button
                       type="button"
-                      disabled={!dbConfigured}
                       aria-label={`Delete ${proj.title}`}
                       onClick={() => removeProject(proj.id, proj.title)}
-                      className="inline-flex items-center justify-center rounded-full border border-red-400/30 p-1.5 text-red-300 hover:bg-red-500/20 disabled:opacity-40"
+                      className="inline-flex items-center justify-center rounded-full border border-red-400/30 p-1.5 text-red-300 hover:bg-red-500/20"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -823,6 +1218,161 @@ export function AdminDashboard({
                 </div>
               </div>
             ))}
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {/* Role Category Filter Pills */}
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: "all", label: `All Roles (${roles.length})` },
+                  {
+                    id: "founder_ceo",
+                    label: `CEO & Founders (${
+                      roles.filter((r) => r.category === "founder_ceo").length
+                    })`,
+                  },
+                  {
+                    id: "employee",
+                    label: `Employees (${
+                      roles.filter((r) => r.category === "employee").length
+                    })`,
+                  },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setRoleFilter(tab.id)}
+                  className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
+                    roleFilter === tab.id
+                      ? "bg-pure/15 text-pure border border-gold/50"
+                      : "border border-platinum/20 text-platinum/75 hover:border-platinum/40"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {roles
+                .filter((r) => roleFilter === "all" || r.category === roleFilter)
+                .map((role) => {
+                  const isExec = role.category === "founder_ceo";
+                  return (
+                    <div
+                      key={role.id}
+                      className={`gradient-border-card p-6 flex flex-col justify-between ${
+                        !role.isPublished ? "opacity-60" : ""
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
+                              isExec
+                                ? "border-gold/45 bg-gold/10 text-gold"
+                                : "border-electric/45 bg-electric/10 text-[#9bc0ff]"
+                            }`}
+                          >
+                            {isExec ? (
+                              <Crown className="h-3 w-3" />
+                            ) : (
+                              <Briefcase className="h-3 w-3" />
+                            )}
+                            <span>
+                              #{role.sortOrder} ·{" "}
+                              {isExec ? "CEO & Founders" : "Employee"}
+                            </span>
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
+                              role.isPublished
+                                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-400/35"
+                                : "bg-pure/10 text-platinum/70 border border-pure/20"
+                            }`}
+                          >
+                            {role.isPublished ? "Live" : "Hidden"}
+                          </span>
+                        </div>
+
+                        <div className="mt-4 flex items-center gap-3.5">
+                          <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-pure/15 bg-midnight flex items-center justify-center">
+                            {role.photoUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={role.photoUrl}
+                                alt={role.name}
+                                className="h-full w-full object-cover object-top"
+                              />
+                            ) : (
+                              <Users className="h-6 w-6 text-platinum/50" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <h2 className="truncate font-display text-lg font-bold text-pure">
+                              {role.name}
+                            </h2>
+                            <p
+                              className="truncate text-xs font-medium"
+                              style={{ color: role.accentHex }}
+                            >
+                              {role.roleTitle}
+                            </p>
+                            <p className="truncate text-[11px] text-platinum/60">
+                              {role.department}
+                            </p>
+                          </div>
+                        </div>
+
+                        <p className="mt-4 text-xs leading-relaxed text-platinum/85 line-clamp-3">
+                          {role.responsibilities}
+                        </p>
+                      </div>
+
+                      <div className="mt-5 flex items-center justify-between border-t border-pure/10 pt-4">
+                        <button
+                          type="button"
+                          onClick={() => toggleRoleVisibility(role)}
+                          className="inline-flex items-center gap-1 text-xs text-platinum hover:text-pure"
+                        >
+                          {role.isPublished ? (
+                            <>
+                              <EyeOff className="h-3.5 w-3.5" />
+                              <span>Hide</span>
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="h-3.5 w-3.5" />
+                              <span>Publish</span>
+                            </>
+                          )}
+                        </button>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openRoleEditor(role)}
+                            className="inline-flex items-center gap-1 rounded-full border border-electric/40 bg-electric/10 px-3 py-1 text-xs text-electric hover:bg-electric hover:text-pure transition"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${role.name}`}
+                            onClick={() => removeRole(role.id, role.name)}
+                            className="inline-flex items-center justify-center rounded-full border border-red-400/30 p-1.5 text-red-300 hover:bg-red-500/20"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
           </div>
         )}
       </div>
@@ -951,9 +1501,35 @@ export function AdminDashboard({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs text-platinum">
-                Description
-              </label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="block text-xs text-platinum">
+                  Description
+                </label>
+                {neonStatus?.aiGatewayConfigured && (
+                  <button
+                    type="button"
+                    disabled={aiDrafting}
+                    onClick={() =>
+                      draftWithAi(
+                        "division",
+                        {
+                          name: editingDivision.name,
+                          tagline: editingDivision.tagline,
+                          existing: editingDivision.description,
+                        },
+                        (text) =>
+                          setEditingDivision((prev) =>
+                            prev ? { ...prev, description: text } : prev
+                          )
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 text-[11px] font-medium text-gold hover:bg-gold/20 disabled:opacity-50 transition"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>{aiDrafting ? "Drafting..." : "Draft with AI"}</span>
+                  </button>
+                )}
+              </div>
               <textarea
                 rows={3}
                 required
@@ -966,6 +1542,21 @@ export function AdminDashboard({
                 }
                 className={inputClass}
               />
+              {aiNotice && (
+                <p className="mt-1.5 text-[11px] text-gold/90">
+                  {aiNotice.text}{" "}
+                  {aiNotice.recoveryUrl && (
+                    <a
+                      href={aiNotice.recoveryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline hover:text-pure"
+                    >
+                      Add AI Gateway credits
+                    </a>
+                  )}
+                </p>
+              )}
             </div>
 
             <div>
@@ -1179,7 +1770,35 @@ export function AdminDashboard({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs text-platinum">Summary</label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="block text-xs text-platinum">Summary</label>
+                {neonStatus?.aiGatewayConfigured && (
+                  <button
+                    type="button"
+                    disabled={aiDrafting}
+                    onClick={() =>
+                      draftWithAi(
+                        "project",
+                        {
+                          title: editingProject.title,
+                          subtitle: editingProject.subtitle,
+                          division: editingProject.division,
+                          status: editingProject.status,
+                          existing: editingProject.summary,
+                        },
+                        (text) =>
+                          setEditingProject((prev) =>
+                            prev ? { ...prev, summary: text } : prev
+                          )
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 text-[11px] font-medium text-gold hover:bg-gold/20 disabled:opacity-50 transition"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>{aiDrafting ? "Drafting..." : "Draft with AI"}</span>
+                  </button>
+                )}
+              </div>
               <textarea
                 rows={3}
                 required
@@ -1192,6 +1811,21 @@ export function AdminDashboard({
                 }
                 className={inputClass}
               />
+              {aiNotice && (
+                <p className="mt-1.5 text-[11px] text-gold/90">
+                  {aiNotice.text}{" "}
+                  {aiNotice.recoveryUrl && (
+                    <a
+                      href={aiNotice.recoveryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline hover:text-pure"
+                    >
+                      Add AI Gateway credits
+                    </a>
+                  )}
+                </p>
+              )}
             </div>
 
             <div>
@@ -1253,6 +1887,333 @@ export function AdminDashboard({
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{saving ? "Saving..." : "Save Changes"}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Role Editor Modal */}
+      {editingRole && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-space/85 p-4 backdrop-blur-md overflow-y-auto"
+        >
+          <form
+            onSubmit={saveRole}
+            className="glass-panel-gold relative my-8 w-full max-w-2xl rounded-3xl p-6 md:p-8 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-2xl font-bold text-pure">
+                {editingRole.id ? "Edit Company Role" : "Add Company Role / Member"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingRole(null)}
+                className="rounded-full border border-platinum/20 p-2 text-platinum hover:text-pure"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Category Selector */}
+            <div>
+              <span className="mb-1.5 block text-xs text-platinum">
+                Role Group
+              </span>
+              <div className="grid grid-cols-2 gap-3">
+                {(
+                  [
+                    {
+                      id: "founder_ceo",
+                      label: "CEO & Founders",
+                      icon: Crown,
+                      defaultAccent: "#D4AF37",
+                    },
+                    {
+                      id: "employee",
+                      label: "Employees",
+                      icon: Briefcase,
+                      defaultAccent: "#397BFF",
+                    },
+                  ] as const
+                ).map((cat) => {
+                  const Icon = cat.icon;
+                  const active = editingRole.category === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() =>
+                        setEditingRole({
+                          ...editingRole,
+                          category: cat.id,
+                          accentHex: cat.defaultAccent,
+                        })
+                      }
+                      className={`flex items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-xs font-semibold uppercase tracking-wider transition ${
+                        active
+                          ? cat.id === "founder_ceo"
+                            ? "border-gold bg-gold/15 text-gold"
+                            : "border-electric bg-electric/15 text-pure"
+                          : "border-platinum/20 bg-space/60 text-platinum/75 hover:border-platinum/40"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      <span>{cat.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Picture Upload + Preview */}
+            <div className="rounded-2xl border border-platinum/15 bg-space/60 p-4">
+              <span className="mb-2 block text-xs text-platinum">
+                Portrait Picture
+              </span>
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                <div className="h-24 w-24 shrink-0 overflow-hidden rounded-2xl border border-platinum/20 bg-midnight flex items-center justify-center">
+                  {editingRole.photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={editingRole.photoUrl}
+                      alt={editingRole.name || "Role preview"}
+                      className="h-full w-full object-cover object-top"
+                    />
+                  ) : (
+                    <Users className="h-8 w-8 text-platinum/40" />
+                  )}
+                </div>
+
+                <div className="flex-1 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-electric/45 bg-electric/15 px-4 py-2 text-xs font-medium text-pure hover:bg-electric transition">
+                      <ImagePlus className="h-3.5 w-3.5" />
+                      <span>
+                        {uploadingPhoto ? "Processing..." : "Upload Picture"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/avif"
+                        onChange={handleRolePhotoUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    {editingRole.photoUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingRole({ ...editingRole, photoUrl: null })
+                        }
+                        className="rounded-full border border-red-400/35 px-3 py-1.5 text-xs text-red-200 hover:bg-red-500/15"
+                      >
+                        Remove Photo
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={
+                      editingRole.photoUrl?.startsWith("data:")
+                        ? ""
+                        : editingRole.photoUrl || ""
+                    }
+                    onChange={(e) =>
+                      setEditingRole({
+                        ...editingRole,
+                        photoUrl: e.target.value || null,
+                      })
+                    }
+                    placeholder="Or paste an image URL (https://...)"
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs text-platinum">
+                  Full Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingRole.name}
+                  onChange={(e) =>
+                    setEditingRole({ ...editingRole, name: e.target.value })
+                  }
+                  placeholder="e.g. Akshay Rajkumar"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-platinum">
+                  Role / Designation
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingRole.roleTitle}
+                  onChange={(e) =>
+                    setEditingRole({
+                      ...editingRole,
+                      roleTitle: e.target.value,
+                    })
+                  }
+                  placeholder="e.g. Founder & CEO / Lead Engineer"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs text-platinum">
+                  Division / Department
+                </label>
+                <input
+                  type="text"
+                  value={editingRole.department}
+                  onChange={(e) =>
+                    setEditingRole({
+                      ...editingRole,
+                      department: e.target.value,
+                    })
+                  }
+                  placeholder="e.g. Executive Leadership / Navistara Technologies"
+                  className={inputClass}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-xs text-platinum">
+                    Order
+                  </label>
+                  <input
+                    type="number"
+                    value={editingRole.sortOrder}
+                    onChange={(e) =>
+                      setEditingRole({
+                        ...editingRole,
+                        sortOrder: Number(e.target.value),
+                      })
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-platinum">
+                    Accent
+                  </label>
+                  <input
+                    type="color"
+                    value={editingRole.accentHex}
+                    onChange={(e) =>
+                      setEditingRole({
+                        ...editingRole,
+                        accentHex: e.target.value,
+                      })
+                    }
+                    className="h-[42px] w-full rounded-xl border border-platinum/20 bg-space p-1"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="block text-xs text-platinum">
+                  What They Are Doing in the Company
+                </label>
+                {neonStatus?.aiGatewayConfigured && (
+                  <button
+                    type="button"
+                    disabled={aiDrafting}
+                    onClick={() =>
+                      draftWithAi(
+                        "role",
+                        {
+                          name: editingRole.name,
+                          roleTitle: editingRole.roleTitle,
+                          department: editingRole.department,
+                          category: editingRole.category,
+                          existing: editingRole.responsibilities,
+                        },
+                        (text) =>
+                          setEditingRole((prev) =>
+                            prev ? { ...prev, responsibilities: text } : prev
+                          )
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 text-[11px] font-medium text-gold hover:bg-gold/20 disabled:opacity-50 transition"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>{aiDrafting ? "Drafting..." : "Draft with AI"}</span>
+                  </button>
+                )}
+              </div>
+              <textarea
+                rows={3}
+                required
+                value={editingRole.responsibilities}
+                onChange={(e) =>
+                  setEditingRole({
+                    ...editingRole,
+                    responsibilities: e.target.value,
+                  })
+                }
+                placeholder="Describe their role, key projects, and what they lead or build at Navistara Groups..."
+                className={inputClass}
+              />
+              {aiNotice && (
+                <p className="mt-1.5 text-[11px] text-gold/90">
+                  {aiNotice.text}{" "}
+                  {aiNotice.recoveryUrl && (
+                    <a
+                      href={aiNotice.recoveryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline hover:text-pure"
+                    >
+                      Add AI Gateway credits
+                    </a>
+                  )}
+                </p>
+              )}
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-platinum">
+              <input
+                type="checkbox"
+                checked={editingRole.isPublished}
+                onChange={(e) =>
+                  setEditingRole({
+                    ...editingRole,
+                    isPublished: e.target.checked,
+                  })
+                }
+                className="h-4 w-4 rounded accent-gold"
+              />
+              <span>Visible on public website (/roles and homepage)</span>
+            </label>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingRole(null)}
+                className="rounded-full border border-platinum/20 px-5 py-2 text-xs text-platinum"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || uploadingPhoto}
+                className="inline-flex items-center gap-2 rounded-full bg-gold px-6 py-2 text-xs font-bold uppercase tracking-wider text-space disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{saving ? "Saving..." : "Save Role"}</span>
               </button>
             </div>
           </form>
