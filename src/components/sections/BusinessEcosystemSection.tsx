@@ -14,6 +14,7 @@ import {
   Utensils,
 } from "lucide-react";
 import { COMPANY_CONFIG, type BusinessDivision } from "@/config/company";
+import type { SectionContent } from "@/lib/cms-types";
 import { TextReveal } from "@/components/ui/TextReveal";
 import { TiltCard } from "@/components/ui/TiltCard";
 import { useMotionSettings } from "@/components/ui/MotionContext";
@@ -108,9 +109,17 @@ function DivisionCard({ division }: { division: BusinessDivision }) {
 
 export function BusinessEcosystemSection({
   divisions = COMPANY_CONFIG.divisions,
+  sectionContent,
 }: {
   divisions?: BusinessDivision[];
+  sectionContent?: SectionContent;
 }) {
+  const badgeText = sectionContent?.badgeText || "Our Business Ecosystem";
+  const heading =
+    sectionContent?.heading || "Business Divisions. One Unified Vision.";
+  const subheading =
+    sectionContent?.subheading ||
+    "Clearly distinguishing active capabilities, registered NIC activity areas, and future initiatives under development.";
   const sectionRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const { reducedMotion, isMobile } = useMotionSettings();
@@ -175,16 +184,16 @@ export function BusinessEcosystemSection({
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
             <span className="inline-flex items-center gap-2 rounded-full border border-gold/35 bg-gold/10 px-4 py-1 text-xs font-medium uppercase tracking-[0.22em] text-gold">
-              Our Business Ecosystem
+              {badgeText}
             </span>
             <TextReveal
-              text="Business Divisions. One Unified Vision."
+              text={heading}
               as="h2"
               className="mt-4 font-display text-3xl font-bold tracking-tight text-pure sm:text-5xl"
             />
           </div>
           <p className="max-w-md text-xs leading-relaxed text-platinum/75 sm:text-sm">
-            Clearly distinguishing active capabilities, registered NIC activity areas, and future initiatives under development.
+            {subheading}
           </p>
         </div>
 

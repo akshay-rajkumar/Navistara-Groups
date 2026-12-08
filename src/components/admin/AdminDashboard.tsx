@@ -3,27 +3,40 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  Activity,
   AlertTriangle,
   Briefcase,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Crown,
   Database,
   Eye,
   EyeOff,
   ExternalLink,
+  FileText,
+  FolderOpen,
+  Image as ImageIcon,
   ImagePlus,
   Layers,
+  LayoutDashboard,
   Lock,
   LogOut,
   Mail,
+  Menu,
+  Moon,
   Pencil,
   Plus,
   Radio,
   RefreshCw,
   Save,
+  Settings,
+  Shield,
   ShieldCheck,
   Sparkles,
+  Sun,
   Trash2,
+  UserCog,
   Users,
   X,
 } from "lucide-react";
@@ -45,9 +58,36 @@ import type { MailConfigSummary } from "@/lib/mail";
 import type { NeonServiceStatus } from "@/lib/neon";
 import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
 import { AdminMailTab } from "@/components/admin/AdminMailTab";
+import {
+  type ActiveAdminSessionUser,
+  canAccess,
+  ConfirmDialog,
+  MediaPickerModal,
+} from "@/components/admin/AdminShared";
+import { OverviewAnalyticsTab } from "@/components/admin/OverviewAnalyticsTab";
+import { SectionsCmsTab } from "@/components/admin/SectionsCmsTab";
+import { PagesTab } from "@/components/admin/PagesTab";
+import { MediaLibraryTab } from "@/components/admin/MediaLibraryTab";
+import { UsersRbacTab } from "@/components/admin/UsersRbacTab";
+import { SettingsSeoTab } from "@/components/admin/SettingsSeoTab";
+import { SecurityLogsTab } from "@/components/admin/SecurityLogsTab";
+
+export type AdminTabId =
+  | "overview"
+  | "sections"
+  | "pages"
+  | "media"
+  | "divisions"
+  | "projects"
+  | "roles"
+  | "mail"
+  | "users"
+  | "settings"
+  | "audit";
 
 interface AdminDashboardProps {
   initialSessionEmail: string | null;
+  initialUser?: ActiveAdminSessionUser | null;
   authConfigured: boolean;
   dbConfigured: boolean;
   neonStatus?: NeonServiceStatus;
@@ -111,6 +151,7 @@ function emptyProject(nextSort: number): ManagedProject {
     summary: "",
     objectives: [],
     timelineLabel: "Planning Phase",
+    projectUrl: null,
     sortOrder: nextSort,
     isPublished: true,
   };
@@ -161,6 +202,7 @@ async function compressPortraitFile(file: File): Promise<string> {
 
 export function AdminDashboard({
   initialSessionEmail,
+  initialUser = null,
   authConfigured,
   dbConfigured: initialDbConfigured,
   neonStatus,
@@ -168,6 +210,8 @@ export function AdminDashboard({
   const [sessionEmail, setSessionEmail] = useState<string | null>(
     initialSessionEmail
   );
+  const [currentUser, setCurrentUser] =
+    useState<ActiveAdminSessionUser | null>(initialUser);
   const [dbConfigured, setDbConfigured] = useState(initialDbConfigured);
 
   // Login form state
@@ -177,10 +221,20 @@ export function AdminDashboard({
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  // CMS State
-  const [activeTab, setActiveTab] = useState<
-    "divisions" | "projects" | "roles" | "mail"
-  >("divisions");
+  // CMS & Shell State
+  const [activeTab, setActiveTab] = useState<AdminTabId>("overview");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [lightMode, setLightMode] = useState(false);
+  const [roleMediaOpen, setRoleMediaOpen] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    danger?: boolean;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
   const [roleFilter, setRoleFilter] = useState<"all" | RoleCategory>("all");
   const [divisions, setDivisions] = useState<ManagedDivision[]>([]);
   const [projects, setProjects] = useState<ManagedProject[]>([]);
@@ -195,6 +249,30 @@ export function AdminDashboard({
     type: "ok" | "err";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("navistara-admin-theme");
+      if (saved === "light") setLightMode(true);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleLightMode = () => {
+    setLightMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(
+          "navistara-admin-theme",
+          next ? "light" : "dark"
+        );
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Editors
   const [editingDivision, setEditingDivision] =
@@ -292,8 +370,18 @@ export function AdminDashboard({
       loadCards();
       loadInquiries();
       loadAiModels();
+      if (!currentUser) {
+        fetch("/api/admin/session", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.authenticated && data.user) {
+              setCurrentUser(data.user);
+            }
+          })
+          .catch(() => {});
+      }
     }
-  }, [sessionEmail, loadCards, loadInquiries, loadAiModels]);
+  }, [sessionEmail, currentUser, loadCards, loadInquiries, loadAiModels]);
 
   const handleInquiryStatusChange = async (
     id: string,
@@ -319,21 +407,29 @@ export function AdminDashboard({
   };
 
   const handleInquiryDelete = async (id: string, senderName: string) => {
-    if (!window.confirm(`Delete inquiry from "${senderName}" permanently?`))
-      return;
-    const res = await fetch(`/api/admin/inquiries/${encodeURIComponent(id)}`, {
-      method: "DELETE",
+    setConfirmState({
+      open: true,
+      title: "Delete Inquiry",
+      message: `Delete inquiry from "${senderName}" permanently?`,
+      confirmLabel: "Delete Inquiry",
+      danger: true,
+      onConfirm: async () => {
+        setConfirmState(null);
+        const res = await fetch(`/api/admin/inquiries/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          setInquiries((prev) => prev.filter((item) => item.id !== id));
+          setToast({ type: "ok", text: `Deleted inquiry from "${senderName}".` });
+        } else {
+          setToast({
+            type: "err",
+            text: data.message || "Could not delete inquiry.",
+          });
+        }
+      },
     });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      setInquiries((prev) => prev.filter((item) => item.id !== id));
-      setToast({ type: "ok", text: `Deleted inquiry from "${senderName}".` });
-    } else {
-      setToast({
-        type: "err",
-        text: data.message || "Could not delete inquiry.",
-      });
-    }
   };
 
   const draftWithAi = async (
@@ -391,6 +487,9 @@ export function AdminDashboard({
       const data = await res.json();
       if (res.ok && data.ok) {
         setSessionEmail(data.email);
+        if (data.user) {
+          setCurrentUser(data.user);
+        }
         setPasswordInput("");
       } else {
         setLoginError(data.message || "Authentication failed.");
@@ -405,6 +504,7 @@ export function AdminDashboard({
   const handleLogout = async () => {
     await fetch("/api/admin/logout", { method: "POST" });
     setSessionEmail(null);
+    setCurrentUser(null);
     setDivisions([]);
     setProjects([]);
     setRoles([]);
@@ -468,19 +568,31 @@ export function AdminDashboard({
     }
   };
 
-  const removeDivision = async (id: string, name: string) => {
-    if (!window.confirm(`Delete division card "${name}" permanently?`)) return;
-    setToast(null);
-    const res = await fetch(`/api/admin/divisions/${encodeURIComponent(id)}`, {
-      method: "DELETE",
+  const removeDivision = (id: string, name: string) => {
+    setConfirmState({
+      open: true,
+      title: "Delete Division Card",
+      message: `Delete division card "${name}" permanently?`,
+      confirmLabel: "Delete Division",
+      danger: true,
+      onConfirm: async () => {
+        setConfirmState(null);
+        setToast(null);
+        const res = await fetch(
+          `/api/admin/divisions/${encodeURIComponent(id)}`,
+          {
+            method: "DELETE",
+          }
+        );
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          setToast({ type: "ok", text: `Deleted division "${name}".` });
+          await loadCards();
+        } else {
+          setToast({ type: "err", text: data.message || "Delete failed." });
+        }
+      },
     });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      setToast({ type: "ok", text: `Deleted division "${name}".` });
-      await loadCards();
-    } else {
-      setToast({ type: "err", text: data.message || "Delete failed." });
-    }
   };
 
   const toggleDivisionVisibility = async (div: ManagedDivision) => {
@@ -543,19 +655,31 @@ export function AdminDashboard({
     }
   };
 
-  const removeProject = async (id: string, title: string) => {
-    if (!window.confirm(`Delete project card "${title}" permanently?`)) return;
-    setToast(null);
-    const res = await fetch(`/api/admin/projects/${encodeURIComponent(id)}`, {
-      method: "DELETE",
+  const removeProject = (id: string, title: string) => {
+    setConfirmState({
+      open: true,
+      title: "Delete Innovation Project",
+      message: `Delete project card "${title}" permanently?`,
+      confirmLabel: "Delete Project",
+      danger: true,
+      onConfirm: async () => {
+        setConfirmState(null);
+        setToast(null);
+        const res = await fetch(
+          `/api/admin/projects/${encodeURIComponent(id)}`,
+          {
+            method: "DELETE",
+          }
+        );
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          setToast({ type: "ok", text: `Deleted project "${title}".` });
+          await loadCards();
+        } else {
+          setToast({ type: "err", text: data.message || "Delete failed." });
+        }
+      },
     });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      setToast({ type: "ok", text: `Deleted project "${title}".` });
-      await loadCards();
-    } else {
-      setToast({ type: "err", text: data.message || "Delete failed." });
-    }
   };
 
   const toggleProjectVisibility = async (proj: ManagedProject) => {
@@ -611,19 +735,28 @@ export function AdminDashboard({
     }
   };
 
-  const removeRole = async (id: string, name: string) => {
-    if (!window.confirm(`Delete role profile "${name}" permanently?`)) return;
-    setToast(null);
-    const res = await fetch(`/api/admin/roles/${encodeURIComponent(id)}`, {
-      method: "DELETE",
+  const removeRole = (id: string, name: string) => {
+    setConfirmState({
+      open: true,
+      title: "Delete Role Profile",
+      message: `Delete role profile "${name}" permanently?`,
+      confirmLabel: "Delete Role",
+      danger: true,
+      onConfirm: async () => {
+        setConfirmState(null);
+        setToast(null);
+        const res = await fetch(`/api/admin/roles/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          setToast({ type: "ok", text: `Deleted role "${name}".` });
+          await loadCards();
+        } else {
+          setToast({ type: "err", text: data.message || "Delete failed." });
+        }
+      },
     });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      setToast({ type: "ok", text: `Deleted role "${name}".` });
-      await loadCards();
-    } else {
-      setToast({ type: "err", text: data.message || "Delete failed." });
-    }
   };
 
   const toggleRoleVisibility = async (role: ManagedRole) => {
@@ -669,32 +802,67 @@ export function AdminDashboard({
     }
   };
 
-  const resetDefaults = async () => {
-    if (
-      !window.confirm(
-        "Reset all Business Ecosystem, Innovation & Company Role cards back to initial defaults?"
-      )
-    ) {
-      return;
-    }
+  const loadExampleRoles = async () => {
     setToast(null);
-    const res = await fetch("/api/admin/cards", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "reset_defaults" }),
-    });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      setDivisions(data.divisions || []);
-      setProjects(data.projects || []);
-      setRoles(data.roles || []);
-      setToast({
-        type: "ok",
-        text: "Cards and roles restored to default configuration.",
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/cards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "seed_example_roles" }),
       });
-    } else {
-      setToast({ type: "err", text: data.message || "Reset failed." });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setDivisions(data.divisions || []);
+        setProjects(data.projects || []);
+        setRoles(data.roles || []);
+        setToast({
+          type: "ok",
+          text: "Example company roles synced to Admin Console and live front page.",
+        });
+      } else {
+        setToast({
+          type: "err",
+          text: data.message || "Could not load example roles.",
+        });
+      }
+    } catch {
+      setToast({ type: "err", text: "Network error while loading example roles." });
+    } finally {
+      setSaving(false);
     }
+  };
+
+  const resetDefaults = () => {
+    setConfirmState({
+      open: true,
+      title: "Restore Card Defaults",
+      message:
+        "Reset all Business Ecosystem, Innovation & Company Role cards back to initial defaults?",
+      confirmLabel: "Restore Defaults",
+      danger: true,
+      onConfirm: async () => {
+        setConfirmState(null);
+        setToast(null);
+        const res = await fetch("/api/admin/cards", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "reset_defaults" }),
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          setDivisions(data.divisions || []);
+          setProjects(data.projects || []);
+          setRoles(data.roles || []);
+          setToast({
+            type: "ok",
+            text: "Cards and roles restored to default configuration.",
+          });
+        } else {
+          setToast({ type: "err", text: data.message || "Reset failed." });
+        }
+      },
+    });
   };
 
   const inputClass =
@@ -808,259 +976,476 @@ export function AdminDashboard({
     );
   }
 
-  return (
-    <div className="min-h-screen bg-space text-pure px-6 py-8 md:px-12">
-      <div className="mx-auto max-w-7xl space-y-8">
-        {/* Top Bar */}
-        <header className="glass-panel rounded-3xl p-5 md:px-8 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-4">
-            <NavistaraLogo size={46} glow />
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-display text-xl font-bold text-pure">
-                  Navistara Admin Panel
-                </h1>
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-400/10 px-2.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                  <ShieldCheck className="h-3 w-3" />
-                  Verified
-                </span>
+  const unreadInquiries = inquiries.filter((i) => i.status === "unread").length;
+  const canEditCards = canAccess(currentUser, "manage_content");
+
+  const navGroups: Array<{
+    group: string;
+    items: Array<{
+      id: AdminTabId;
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      badge?: number;
+      hidden?: boolean;
+    }>;
+  }> = [
+    {
+      group: "Control Center",
+      items: [
+        { id: "overview", label: "Overview & Analytics", icon: LayoutDashboard },
+        { id: "sections", label: "Sections CMS", icon: Layers },
+        { id: "pages", label: "Pages & Slugs", icon: FileText },
+        { id: "media", label: "Media Library", icon: FolderOpen },
+      ],
+    },
+    {
+      group: "Collections",
+      items: [
+        {
+          id: "divisions",
+          label: "Business Ecosystem",
+          icon: Layers,
+          badge: divisions.length,
+        },
+        {
+          id: "projects",
+          label: "Innovation Projects",
+          icon: Sparkles,
+          badge: projects.length,
+        },
+        {
+          id: "roles",
+          label: "Company Roles",
+          icon: Users,
+          badge: roles.length,
+        },
+        {
+          id: "mail",
+          label: "Mail & Inquiries",
+          icon: Mail,
+          badge: unreadInquiries > 0 ? unreadInquiries : undefined,
+        },
+      ],
+    },
+    {
+      group: "Administration",
+      items: [
+        {
+          id: "users",
+          label: "Users & RBAC",
+          icon: UserCog,
+          hidden: currentUser ? !canAccess(currentUser, "manage_users") : false,
+        },
+        { id: "settings", label: "Settings & SEO", icon: Settings },
+        { id: "audit", label: "Audit Logs & Trash", icon: Shield },
+      ],
+    },
+  ];
+
+  const renderSidebarNav = (mobile = false) => (
+    <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      {navGroups.map((group) => {
+        const visibleItems = group.items.filter((i) => !i.hidden);
+        if (visibleItems.length === 0) return null;
+        return (
+          <div key={group.group} className="space-y-1">
+            {(!sidebarCollapsed || mobile) && (
+              <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-platinum/50">
+                {group.group}
               </div>
-              <p className="text-xs text-platinum/70">
-                Signed in as <span className="text-gold">{sessionEmail}</span>
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${
-                dbConfigured
-                  ? "border-electric/40 bg-electric/10 text-[#9bc0ff]"
-                  : "border-gold/45 bg-gold/10 text-gold"
-              }`}
-            >
-              <Database className="h-3.5 w-3.5" />
-              <span>
-                {dbConfigured
-                  ? neonStatus?.branch
-                    ? `Neon Postgres (${neonStatus.branch})`
-                    : "Neon Lakebase Postgres Connected"
-                  : "Local CMS Store Active"}
-              </span>
-            </span>
-
-            {neonStatus?.realtimeConfigured && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300">
-                <Radio className="h-3.5 w-3.5" />
-                <span>Neon Realtime</span>
-              </span>
             )}
+            {visibleItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2.5 rounded-2xl px-3 py-2.5 text-xs font-medium transition ${
+                    isActive
+                      ? "bg-electric text-pure shadow-[0_0_20px_rgba(57,123,255,0.28)]"
+                      : "text-platinum/80 hover:bg-pure/5 hover:text-pure"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {(!sidebarCollapsed || mobile) && (
+                      <span className="truncate">{item.label}</span>
+                    )}
+                  </span>
+                  {(!sidebarCollapsed || mobile) &&
+                    typeof item.badge === "number" && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          item.id === "mail" && unreadInquiries > 0
+                            ? "bg-gold text-space"
+                            : isActive
+                            ? "bg-pure/20 text-pure"
+                            : "bg-pure/10 text-platinum"
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+    </nav>
+  );
 
-            {neonStatus?.aiGatewayConfigured && (
+  return (
+    <div
+      className={`min-h-screen bg-space text-pure flex ${
+        lightMode ? "admin-light-theme" : ""
+      }`}
+    >
+      {/* Desktop Sidebar */}
+      <aside
+        className={`hidden lg:flex flex-col shrink-0 border-r border-platinum/15 bg-midnight/40 transition-all duration-200 ${
+          sidebarCollapsed ? "w-20" : "w-64"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-platinum/15 px-4 py-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <NavistaraLogo size={36} glow />
+            {!sidebarCollapsed && (
+              <div className="min-w-0">
+                <p className="truncate font-display text-sm font-bold text-pure">
+                  Navistara CMS
+                </p>
+                <p className="truncate text-[10px] uppercase tracking-wider text-gold">
+                  Super Admin
+                </p>
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            className="rounded-lg border border-platinum/15 p-1.5 text-platinum/75 hover:border-electric hover:text-pure"
+          >
+            {sidebarCollapsed ? (
+              <ChevronRight className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronLeft className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+
+        {renderSidebarNav(false)}
+
+        <div className="border-t border-platinum/15 p-3">
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center gap-2 rounded-xl border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs font-medium text-red-200 hover:bg-red-500/20 transition"
+          >
+            <LogOut className="h-3.5 w-3.5 shrink-0" />
+            {!sidebarCollapsed && <span>Sign Out</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Sidebar Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-[110] flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-space/80 backdrop-blur-sm"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-platinum/15 bg-midnight">
+            <div className="flex items-center justify-between border-b border-platinum/15 px-4 py-4">
+              <div className="flex items-center gap-2.5">
+                <NavistaraLogo size={36} glow />
+                <div>
+                  <p className="font-display text-sm font-bold text-pure">
+                    Navistara CMS
+                  </p>
+                  <p className="text-[10px] uppercase tracking-wider text-gold">
+                    Super Admin
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-full border border-platinum/20 p-1.5 text-platinum"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {renderSidebarNav(true)}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-5 sm:px-6 md:px-8">
+          {/* Top Bar */}
+          <header className="glass-panel rounded-3xl p-4 md:px-6 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                aria-label="Open navigation menu"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden rounded-xl border border-platinum/20 p-2 text-platinum hover:text-pure"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-display text-lg md:text-xl font-bold text-pure">
+                    Navistara Control Console
+                  </h1>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-400/10 px-2.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                    <ShieldCheck className="h-3 w-3" />
+                    {(currentUser?.role || "super_admin").replace("_", " ")}
+                  </span>
+                </div>
+                <p className="text-xs text-platinum/70">
+                  Signed in as{" "}
+                  <span className="text-gold">
+                    {currentUser?.fullName
+                      ? `${currentUser.fullName} (${sessionEmail})`
+                      : sessionEmail}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${
-                  aiStatus?.enabledModels.length
-                    ? "border-gold/45 bg-gold/10 text-gold"
-                    : "border-platinum/25 bg-midnight/60 text-platinum/80"
+                  dbConfigured
+                    ? "border-electric/40 bg-electric/10 text-[#9bc0ff]"
+                    : "border-gold/45 bg-gold/10 text-gold"
                 }`}
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <Database className="h-3.5 w-3.5" />
                 <span>
-                  {aiStatus?.enabledModels.length
-                    ? `AI Gateway (${aiStatus.enabledModels.length} models)`
-                    : aiStatus?.unavailableReason === "paid_plan_required"
-                    ? "AI Gateway (Credits Needed)"
-                    : "Neon AI Gateway"}
+                  {dbConfigured
+                    ? neonStatus?.branch
+                      ? `Neon (${neonStatus.branch})`
+                      : "Postgres Connected"
+                    : "Local Store"}
                 </span>
               </span>
-            )}
 
-            <Link
-              href="/roles"
-              target="_blank"
-              className="inline-flex items-center gap-1.5 rounded-full border border-platinum/20 px-4 py-1.5 text-xs font-medium text-platinum hover:border-gold hover:text-gold transition"
-            >
-              <span>View Roles Page</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </Link>
-
-            <Link
-              href="/"
-              target="_blank"
-              className="inline-flex items-center gap-1.5 rounded-full border border-platinum/20 px-4 py-1.5 text-xs font-medium text-platinum hover:border-electric hover:text-pure transition"
-            >
-              <span>View Live Site</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </Link>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-full border border-red-400/35 bg-red-500/10 px-4 py-1.5 text-xs font-medium text-red-200 hover:bg-red-500/20 transition"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
-            </button>
-          </div>
-        </header>
-
-        {/* Local Store Info Banner if DATABASE_URL missing */}
-        {!dbConfigured && (
-          <div className="rounded-2xl border border-gold/35 bg-gold/10 p-4 flex items-start gap-3 text-sm text-gold">
-            <Database className="mt-0.5 h-5 w-5 shrink-0" />
-            <div>
-              <p className="font-semibold">
-                Saving to Local CMS Store (.data/cms-store.json)
-              </p>
-              <p className="mt-1 text-xs text-gold/85 leading-relaxed">
-                Changes save immediately for this server. For multi-instance cloud hosting (e.g. Vercel), add{" "}
-                <code className="rounded bg-space/60 px-1.5 py-0.5">DATABASE_URL</code>{" "}
-                to switch automatically to PostgreSQL / Supabase.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Toast Feedback */}
-        {toast && (
-          <div
-            role="status"
-            className={`flex items-center justify-between rounded-2xl border px-5 py-3.5 text-sm ${
-              toast.type === "ok"
-                ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
-                : "border-red-400/40 bg-red-500/10 text-red-200"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              {toast.type === "ok" ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-              ) : (
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-              )}
-              <span>{toast.text}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              className="text-xs opacity-75 hover:opacity-100"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Section Tabs & Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab("divisions")}
-              className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold uppercase tracking-wider transition ${
-                activeTab === "divisions"
-                  ? "bg-electric text-pure shadow-[0_0_24px_rgba(57,123,255,0.35)]"
-                  : "border border-platinum/20 bg-midnight/40 text-platinum hover:border-electric/50"
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              <span>Business Ecosystem ({divisions.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("projects")}
-              className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold uppercase tracking-wider transition ${
-                activeTab === "projects"
-                  ? "bg-electric text-pure shadow-[0_0_24px_rgba(57,123,255,0.35)]"
-                  : "border border-platinum/20 bg-midnight/40 text-platinum hover:border-electric/50"
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              <span>Innovation Projects ({projects.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("roles")}
-              className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold uppercase tracking-wider transition ${
-                activeTab === "roles"
-                  ? "bg-gold text-space shadow-[0_0_24px_rgba(212,175,55,0.35)]"
-                  : "border border-platinum/20 bg-midnight/40 text-platinum hover:border-gold/50"
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span>Company Roles ({roles.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("mail")}
-              className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold uppercase tracking-wider transition ${
-                activeTab === "mail"
-                  ? "bg-electric text-pure shadow-[0_0_24px_rgba(57,123,255,0.35)]"
-                  : "border border-platinum/20 bg-midnight/40 text-platinum hover:border-electric/50"
-              }`}
-            >
-              <Mail className="h-3.5 w-3.5" />
-              <span>Mail & Inquiries ({inquiries.length})</span>
-              {inquiries.some((i) => i.status === "unread") && (
-                <span className="rounded-full bg-gold px-1.5 py-0.5 text-[10px] font-bold text-space">
-                  {inquiries.filter((i) => i.status === "unread").length}
+              {neonStatus?.realtimeConfigured && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300">
+                  <Radio className="h-3.5 w-3.5" />
+                  <span>Realtime</span>
                 </span>
               )}
-            </button>
-          </div>
 
-          {activeTab !== "mail" && (
-            <div className="flex flex-wrap gap-2.5">
+              {neonStatus?.aiGatewayConfigured && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${
+                    aiStatus?.enabledModels.length
+                      ? "border-gold/45 bg-gold/10 text-gold"
+                      : "border-platinum/25 bg-midnight/60 text-platinum/80"
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>
+                    {aiStatus?.enabledModels.length
+                      ? `AI (${aiStatus.enabledModels.length})`
+                      : "AI Gateway"}
+                  </span>
+                </span>
+              )}
+
               <button
                 type="button"
-                onClick={resetDefaults}
-                className="inline-flex items-center gap-1.5 rounded-full border border-platinum/20 px-4 py-2 text-xs text-platinum hover:border-gold hover:text-gold transition"
+                onClick={toggleLightMode}
+                title={
+                  lightMode
+                    ? "Switch Admin UI to Dark Mode"
+                    : "Switch Admin UI to Light Mode"
+                }
+                className="inline-flex items-center gap-1.5 rounded-full border border-platinum/20 px-3 py-1.5 text-xs font-medium text-platinum hover:border-electric hover:text-pure transition"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Restore Defaults</span>
+                {lightMode ? (
+                  <Moon className="h-3.5 w-3.5" />
+                ) : (
+                  <Sun className="h-3.5 w-3.5" />
+                )}
+                <span>{lightMode ? "Dark" : "Light"}</span>
               </button>
 
+              <Link
+                href="/?previewDraft=1"
+                target="_blank"
+                className="inline-flex items-center gap-1.5 rounded-full border border-gold/35 bg-gold/10 px-3.5 py-1.5 text-xs font-medium text-gold hover:bg-gold hover:text-space transition"
+              >
+                <Activity className="h-3.5 w-3.5" />
+                <span>Preview Drafts</span>
+              </Link>
+
+              <Link
+                href="/"
+                target="_blank"
+                className="inline-flex items-center gap-1.5 rounded-full border border-platinum/20 px-3.5 py-1.5 text-xs font-medium text-platinum hover:border-electric hover:text-pure transition"
+              >
+                <span>Live Site</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </Link>
+
               <button
                 type="button"
-                onClick={() => {
-                  if (activeTab === "divisions") {
-                    openDivisionEditor(emptyDivision(divisions.length + 1));
-                  } else if (activeTab === "projects") {
-                    openProjectEditor(emptyProject(projects.length + 1));
-                  } else {
-                    openRoleEditor(emptyRole(roles.length + 1));
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full bg-gold px-5 py-2 text-xs font-bold uppercase tracking-wider text-space transition hover:shadow-[0_0_24px_rgba(212,175,55,0.4)]"
+                onClick={handleLogout}
+                className="lg:hidden inline-flex items-center gap-1.5 rounded-full border border-red-400/35 bg-red-500/10 px-3.5 py-1.5 text-xs font-medium text-red-200 hover:bg-red-500/20 transition"
               >
-                <Plus className="h-4 w-4" />
-                <span>
-                  {activeTab === "divisions"
-                    ? "Add Division Card"
-                    : activeTab === "projects"
-                    ? "Add Project Card"
-                    : "Add Role / Member"}
-                </span>
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Local Store Info Banner if DATABASE_URL missing */}
+          {!dbConfigured && (
+            <div className="rounded-2xl border border-gold/35 bg-gold/10 p-4 flex items-start gap-3 text-sm text-gold">
+              <Database className="mt-0.5 h-5 w-5 shrink-0" />
+              <div>
+                <p className="font-semibold">
+                  Saving to Local CMS Store (.data/cms-store.json)
+                </p>
+                <p className="mt-1 text-xs text-gold/85 leading-relaxed">
+                  Changes save immediately for this server. For multi-instance cloud hosting (e.g. Vercel), add{" "}
+                  <code className="rounded bg-space/60 px-1.5 py-0.5">
+                    DATABASE_URL
+                  </code>{" "}
+                  to switch automatically to PostgreSQL.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Toast Feedback */}
+          {toast && (
+            <div
+              role="status"
+              className={`flex items-center justify-between rounded-2xl border px-5 py-3.5 text-sm ${
+                toast.type === "ok"
+                  ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200"
+                  : "border-red-400/40 bg-red-500/10 text-red-200"
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                {toast.type === "ok" ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                )}
+                <span>{toast.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                className="text-xs opacity-75 hover:opacity-100"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
           )}
-        </div>
 
-        {/* Cards List */}
-        {activeTab === "mail" ? (
-          <AdminMailTab
-            inquiries={inquiries}
-            sealedQuery={sealedInquiriesQuery}
-            mailConfig={mailConfig}
-            loading={loadingInquiries}
-            onRefresh={loadInquiries}
-            onStatusChange={handleInquiryStatusChange}
-            onDelete={handleInquiryDelete}
-          />
-        ) : loadingCards ? (
-          <div className="glass-panel rounded-3xl p-12 text-center text-sm text-platinum">
-            Loading managed cards...
+          {/* Card Collection Toolbar (for Ecosystem / Projects / Roles) */}
+          {(activeTab === "divisions" ||
+            activeTab === "projects" ||
+            activeTab === "roles") && (
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="font-display text-lg font-bold text-pure">
+                  {activeTab === "divisions"
+                    ? `Business Ecosystem (${divisions.length})`
+                    : activeTab === "projects"
+                    ? `Innovation Projects (${projects.length})`
+                    : `Company Roles (${roles.length})`}
+                </h2>
+                <p className="text-xs text-platinum/70">
+                  Manage live cards displayed across the Navistara website and showcase pages.
+                </p>
+              </div>
+
+              {canEditCards && (
+                <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={resetDefaults}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-platinum/20 px-4 py-2 text-xs text-platinum hover:border-gold hover:text-gold transition"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Restore Defaults</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeTab === "divisions") {
+                        openDivisionEditor(emptyDivision(divisions.length + 1));
+                      } else if (activeTab === "projects") {
+                        openProjectEditor(emptyProject(projects.length + 1));
+                      } else {
+                        openRoleEditor(emptyRole(roles.length + 1));
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-gold px-5 py-2 text-xs font-bold uppercase tracking-wider text-space transition hover:shadow-[0_0_24px_rgba(212,175,55,0.4)]"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>
+                      {activeTab === "divisions"
+                        ? "Add Division Card"
+                        : activeTab === "projects"
+                        ? "Add Project Card"
+                        : "Add Role / Member"}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Active Tab Content */}
+          {activeTab === "overview" ? (
+            <OverviewAnalyticsTab
+              unreadInquiries={unreadInquiries}
+              onNavigateTab={(tab) => setActiveTab(tab as AdminTabId)}
+            />
+          ) : activeTab === "sections" ? (
+            <SectionsCmsTab currentUser={currentUser} onToast={setToast} />
+          ) : activeTab === "pages" ? (
+            <PagesTab currentUser={currentUser} onToast={setToast} />
+          ) : activeTab === "media" ? (
+            <MediaLibraryTab currentUser={currentUser} onToast={setToast} />
+          ) : activeTab === "users" ? (
+            <UsersRbacTab currentUser={currentUser} onToast={setToast} />
+          ) : activeTab === "settings" ? (
+            <SettingsSeoTab currentUser={currentUser} onToast={setToast} />
+          ) : activeTab === "audit" ? (
+            <SecurityLogsTab currentUser={currentUser} onToast={setToast} />
+          ) : activeTab === "mail" ? (
+            <AdminMailTab
+              inquiries={inquiries}
+              sealedQuery={sealedInquiriesQuery}
+              mailConfig={mailConfig}
+              loading={loadingInquiries}
+              onRefresh={loadInquiries}
+              onStatusChange={handleInquiryStatusChange}
+              onDelete={handleInquiryDelete}
+            />
+          ) : loadingCards ? (
+            <div className="glass-panel rounded-3xl p-12 text-center text-sm text-platinum">
+              Loading managed cards...
           </div>
         ) : activeTab === "divisions" ? (
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
@@ -1176,6 +1561,11 @@ export function AdminDashboard({
                   <p className="mt-3 text-xs leading-relaxed text-platinum/85">
                     {proj.summary}
                   </p>
+                  {proj.projectUrl && (
+                    <p className="mt-2.5 truncate text-[11px] font-mono text-electric">
+                      Redirects to → {proj.projectUrl}
+                    </p>
+                  )}
                 </div>
 
                 <div className="mt-5 flex items-center justify-between border-t border-pure/10 pt-4">
@@ -1221,38 +1611,60 @@ export function AdminDashboard({
           </div>
         ) : (
           <div className="space-y-5">
-            {/* Role Category Filter Pills */}
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  { id: "all", label: `All Roles (${roles.length})` },
-                  {
-                    id: "founder_ceo",
-                    label: `CEO & Founders (${
-                      roles.filter((r) => r.category === "founder_ceo").length
-                    })`,
-                  },
-                  {
-                    id: "employee",
-                    label: `Employees (${
-                      roles.filter((r) => r.category === "employee").length
-                    })`,
-                  },
-                ] as const
-              ).map((tab) => (
+            {/* Role Category Filter Pills & Live Front-Page Sync Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "all", label: `All Roles (${roles.length})` },
+                    {
+                      id: "founder_ceo",
+                      label: `CEO & Founders (${
+                        roles.filter((r) => r.category === "founder_ceo").length
+                      })`,
+                    },
+                    {
+                      id: "employee",
+                      label: `Employees (${
+                        roles.filter((r) => r.category === "employee").length
+                      })`,
+                    },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setRoleFilter(tab.id)}
+                    className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
+                      roleFilter === tab.id
+                        ? "bg-pure/15 text-pure border border-gold/50"
+                        : "border border-platinum/20 text-platinum/75 hover:border-platinum/40"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
-                  key={tab.id}
                   type="button"
-                  onClick={() => setRoleFilter(tab.id)}
-                  className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
-                    roleFilter === tab.id
-                      ? "bg-pure/15 text-pure border border-gold/50"
-                      : "border border-platinum/20 text-platinum/75 hover:border-platinum/40"
-                  }`}
+                  disabled={saving}
+                  onClick={loadExampleRoles}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-electric/40 bg-electric/10 px-3.5 py-1.5 text-xs font-medium text-[#9bc0ff] hover:bg-electric hover:text-pure transition disabled:opacity-50"
                 >
-                  {tab.label}
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Load Example Roles</span>
                 </button>
-              ))}
+                <Link
+                  href="/#roles"
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-platinum/20 px-3.5 py-1.5 text-xs text-platinum hover:border-gold hover:text-gold transition"
+                >
+                  <span>Preview on Front Page</span>
+                  <ExternalLink className="h-3 w-3" />
+                </Link>
+              </div>
             </div>
 
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
@@ -1375,6 +1787,7 @@ export function AdminDashboard({
             </div>
           </div>
         )}
+        </main>
       </div>
 
       {/* Division Editor Modal */}
@@ -1857,6 +2270,27 @@ export function AdminDashboard({
               />
             </div>
 
+            <div>
+              <label className="mb-1 block text-xs text-platinum">
+                Project Redirect URL / Page Slug
+              </label>
+              <input
+                type="text"
+                value={editingProject.projectUrl || ""}
+                onChange={(e) =>
+                  setEditingProject({
+                    ...editingProject,
+                    projectUrl: e.target.value,
+                  })
+                }
+                placeholder="https://example.com or /jora"
+                className={inputClass}
+              />
+              <p className="mt-1 text-[11px] text-platinum/60">
+                When set, clicking the card button redirects visitors to this page instead of opening the blueprint modal. Supports external links (https://...) or internal CMS page slugs (/slug).
+              </p>
+            </div>
+
             <label className="flex items-center gap-2 text-xs text-platinum">
               <input
                 type="checkbox"
@@ -2000,6 +2434,14 @@ export function AdminDashboard({
                         className="sr-only"
                       />
                     </label>
+                    <button
+                      type="button"
+                      onClick={() => setRoleMediaOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-gold/40 bg-gold/10 px-3.5 py-2 text-xs font-medium text-gold hover:bg-gold hover:text-space transition"
+                    >
+                      <ImageIcon className="h-3.5 w-3.5" />
+                      <span>Media Library</span>
+                    </button>
                     {editingRole.photoUrl && (
                       <button
                         type="button"
@@ -2219,6 +2661,28 @@ export function AdminDashboard({
           </form>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmState?.open)}
+        title={confirmState?.title || ""}
+        message={confirmState?.message || ""}
+        confirmLabel={confirmState?.confirmLabel}
+        danger={confirmState?.danger}
+        onConfirm={() => confirmState?.onConfirm()}
+        onCancel={() => setConfirmState(null)}
+      />
+
+      <MediaPickerModal
+        open={roleMediaOpen}
+        acceptFilter="image"
+        onClose={() => setRoleMediaOpen(false)}
+        onSelect={(asset) => {
+          setEditingRole((prev) =>
+            prev ? { ...prev, photoUrl: asset.url } : prev
+          );
+          setRoleMediaOpen(false);
+        }}
+      />
     </div>
   );
 }

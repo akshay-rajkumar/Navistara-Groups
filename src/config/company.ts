@@ -48,6 +48,7 @@ export interface InnovationProject {
   summary: string;
   objectives: string[];
   timelineLabel: string;
+  projectUrl?: string | null;
 }
 
 export interface VerifiedStat {
@@ -407,14 +408,69 @@ export const COMPANY_CONFIG = {
   roles: [
     {
       id: "founder-managing-visionary",
-      name: "Founder & Managing Visionary",
+      name: "Aarav Narayanan",
       roleTitle: "Founder & Chief Executive Officer",
       category: "founder_ceo",
       department: "Executive Leadership",
       responsibilities:
-        "Guiding Navistara Groups' multidisciplinary roadmap across technology, creative media, logistics, and emerging ventures from Tamil Nadu.",
-      photoUrl: null,
+        "Leads Navistara Groups' multidisciplinary strategy across technology, creative media, logistics, and emerging ventures from Tamil Nadu.",
+      photoUrl: "/images/roles/ceo-founder.jpg",
       accentHex: "#D4AF37",
+    },
+    {
+      id: "co-founder-cto",
+      name: "Karthikeyan Subramanian",
+      roleTitle: "Co-Founder & Chief Technology Officer",
+      category: "founder_ceo",
+      department: "Navistara Technologies",
+      responsibilities:
+        "Architects cloud platforms, enterprise web portals, AI-assisted workflows, and engineering standards powering Navistara's digital products.",
+      photoUrl: "/images/roles/cto-cofounder.jpg",
+      accentHex: "#397BFF",
+    },
+    {
+      id: "creative-director-visuals",
+      name: "Meera Sundaram",
+      roleTitle: "Creative Director — Visuals & Brand",
+      category: "employee",
+      department: "Navistara Visuals",
+      responsibilities:
+        "Directs brand identity systems, commercial motion graphics, cinematic storytelling, and visual communication campaigns for client partners.",
+      photoUrl: "/images/roles/creative-director.jpg",
+      accentHex: "#D4AF37",
+    },
+    {
+      id: "lead-fullstack-engineer",
+      name: "Vikramaditya Nair",
+      roleTitle: "Lead Full-Stack Software Engineer",
+      category: "employee",
+      department: "Navistara Technologies",
+      responsibilities:
+        "Builds full-stack web applications, scalable API integrations, automated CI/CD pipelines, and lifecycle maintenance for enterprise clients.",
+      photoUrl: "/images/roles/lead-engineer.jpg",
+      accentHex: "#38BDF8",
+    },
+    {
+      id: "product-ui-designer",
+      name: "Divya Krishnan",
+      roleTitle: "Senior Product & UI/UX Designer",
+      category: "employee",
+      department: "Navistara Technologies",
+      responsibilities:
+        "Designs interactive web experiences, modular design systems, 3D visual interfaces, and user-tested product prototypes from concept to launch.",
+      photoUrl: "/images/roles/product-designer.jpg",
+      accentHex: "#818CF8",
+    },
+    {
+      id: "operations-logistics-lead",
+      name: "Rohan Venkatesh",
+      roleTitle: "Operations & Logistics Lead",
+      category: "employee",
+      department: "Navistara Logistics",
+      responsibilities:
+        "Coordinates regional courier dispatch, hyperlocal commerce fulfillment blueprints including JORA, partner onboarding, and delivery SLAs.",
+      photoUrl: "/images/roles/operations-lead.jpg",
+      accentHex: "#34D399",
     },
   ] satisfies CompanyRole[],
   contact: {

@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { ArrowUpRight, CheckCircle2, Layers, X } from "lucide-react";
 import {
   COMPANY_CONFIG,
   type InnovationProject,
   type ProjectStatus,
 } from "@/config/company";
+import type { SectionContent } from "@/lib/cms-types";
 import { TextReveal } from "@/components/ui/TextReveal";
 import { TiltCard } from "@/components/ui/TiltCard";
 
@@ -16,11 +18,36 @@ const STATUS_STYLE: Record<ProjectStatus, string> = {
   Launched: "border-emerald-400/45 bg-emerald-400/15 text-emerald-300",
 };
 
+function resolveProjectRedirectUrl(
+  raw?: string | null
+): { href: string; external: boolean } | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return { href: trimmed, external: false };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return { href: trimmed, external: true };
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return null;
+}
+
 export function InnovationSection({
   projects = COMPANY_CONFIG.projects.items,
+  sectionContent,
 }: {
   projects?: InnovationProject[];
+  sectionContent?: SectionContent;
 }) {
+  const badgeText =
+    sectionContent?.badgeText || "Innovation & Future Projects";
+  const heading = sectionContent?.heading || COMPANY_CONFIG.projects.heading;
   const [selectedProject, setSelectedProject] =
     useState<InnovationProject | null>(null);
   const [filter, setFilter] = useState<"All" | ProjectStatus>("All");
@@ -40,10 +67,10 @@ export function InnovationSection({
           <div>
             <span className="inline-flex items-center gap-2 rounded-full border border-electric/35 bg-electric/10 px-4 py-1 text-xs font-medium uppercase tracking-[0.22em] text-electric">
               <Layers className="h-3.5 w-3.5" />
-              <span>Innovation & Future Projects</span>
+              <span>{badgeText}</span>
             </span>
             <TextReveal
-              text={COMPANY_CONFIG.projects.heading}
+              text={heading}
               as="h2"
               className="mt-5 font-display text-4xl font-bold tracking-tight text-pure sm:text-5xl md:text-6xl"
             />
@@ -115,14 +142,42 @@ export function InnovationSection({
                   <span className="text-xs text-platinum/70">
                     {project.timelineLabel}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProject(project)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-electric transition hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric rounded px-2 py-1"
-                  >
-                    <span>Explore Blueprint</span>
-                    <ArrowUpRight className="h-4 w-4" />
-                  </button>
+                  {(() => {
+                    const target = resolveProjectRedirectUrl(project.projectUrl);
+                    const ctaClass =
+                      "inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-electric transition hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric rounded px-2 py-1";
+                    if (target && !target.external) {
+                      return (
+                        <Link href={target.href} className={ctaClass}>
+                          <span>View Project</span>
+                          <ArrowUpRight className="h-4 w-4" />
+                        </Link>
+                      );
+                    }
+                    if (target && target.external) {
+                      return (
+                        <a
+                          href={target.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={ctaClass}
+                        >
+                          <span>View Project</span>
+                          <ArrowUpRight className="h-4 w-4" />
+                        </a>
+                      );
+                    }
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProject(project)}
+                        className={ctaClass}
+                      >
+                        <span>Explore Blueprint</span>
+                        <ArrowUpRight className="h-4 w-4" />
+                      </button>
+                    );
+                  })()}
                 </div>
               </TiltCard>
             ))}

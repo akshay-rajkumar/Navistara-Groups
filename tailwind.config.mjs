@@ -9,11 +9,11 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        space: "#050508",
-        midnight: "#080F24",
-        electric: "#397BFF",
+        space: "rgb(var(--bg-space-rgb, 5 5 8) / <alpha-value>)",
+        midnight: "rgb(var(--bg-midnight-rgb, 8 15 36) / <alpha-value>)",
+        electric: "rgb(var(--accent-electric-rgb, 57 123 255) / <alpha-value>)",
         platinum: "#C8CDD5",
-        gold: "#D4AF37",
+        gold: "rgb(var(--accent-gold-rgb, 212 175 55) / <alpha-value>)",
         pure: "#FFFFFF",
       },
       fontFamily: {

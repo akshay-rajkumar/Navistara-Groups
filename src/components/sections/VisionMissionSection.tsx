@@ -3,15 +3,32 @@
 import React, { useState } from "react";
 import { Compass, Orbit, Target } from "lucide-react";
 import { COMPANY_CONFIG } from "@/config/company";
+import type { SectionContent } from "@/lib/cms-types";
 import { TextReveal } from "@/components/ui/TextReveal";
 import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
 import { useMotionSettings } from "@/components/ui/MotionContext";
 
-export function VisionMissionSection() {
+export function VisionMissionSection({
+  sectionContent,
+}: {
+  sectionContent?: SectionContent;
+}) {
   const [activeIdx, setActiveIdx] = useState(0);
   const { reducedMotion } = useMotionSettings();
-  const values = COMPANY_CONFIG.visionMission.values;
-  const activeValue = values[activeIdx];
+  const values =
+    sectionContent?.values && sectionContent.values.length > 0
+      ? sectionContent.values
+      : COMPANY_CONFIG.visionMission.values;
+  const safeIdx = activeIdx % values.length;
+  const activeValue = values[safeIdx];
+  const badgeText =
+    sectionContent?.badgeText || "Vision, Mission & Core Values";
+  const heading =
+    sectionContent?.heading || "Guided by Purpose. Driven by Principles.";
+  const visionText =
+    sectionContent?.vision || COMPANY_CONFIG.visionMission.vision;
+  const missionText =
+    sectionContent?.mission || COMPANY_CONFIG.visionMission.mission;
 
   return (
     <section
@@ -23,10 +40,10 @@ export function VisionMissionSection() {
         <div className="text-center max-w-3xl mx-auto">
           <span className="inline-flex items-center gap-2 rounded-full border border-gold/35 bg-gold/10 px-4 py-1 text-xs font-medium uppercase tracking-[0.22em] text-gold">
             <Orbit className="h-3.5 w-3.5" />
-            <span>Vision, Mission & Core Values</span>
+            <span>{badgeText}</span>
           </span>
           <TextReveal
-            text="Guided by Purpose. Driven by Principles."
+            text={heading}
             as="h2"
             className="mt-5 font-display text-4xl font-bold tracking-tight text-pure sm:text-5xl"
           />
@@ -42,7 +59,7 @@ export function VisionMissionSection() {
               </span>
             </div>
             <p className="mt-5 font-display text-xl leading-relaxed text-pure sm:text-2xl">
-              {COMPANY_CONFIG.visionMission.vision}
+              {visionText}
             </p>
           </div>
 
@@ -54,7 +71,7 @@ export function VisionMissionSection() {
               </span>
             </div>
             <p className="mt-5 font-display text-xl leading-relaxed text-pure sm:text-2xl">
-              {COMPANY_CONFIG.visionMission.mission}
+              {missionText}
             </p>
           </div>
         </div>
@@ -152,7 +169,7 @@ export function VisionMissionSection() {
           <div className="lg:col-span-5">
             <div className="glass-panel-gold rounded-3xl p-7 md:p-9">
               <span className="text-xs font-mono uppercase tracking-[0.22em] text-electric">
-                Core Value 0{activeIdx + 1} / 0{values.length}
+                Core Value 0{safeIdx + 1} / 0{values.length}
               </span>
               <h3 className="mt-3 font-display text-3xl font-bold text-gradient-gold">
                 {activeValue.name}

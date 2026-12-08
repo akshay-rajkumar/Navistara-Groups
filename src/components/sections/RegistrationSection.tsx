@@ -3,10 +3,18 @@
 import React from "react";
 import { ExternalLink, ShieldCheck } from "lucide-react";
 import { COMPANY_CONFIG } from "@/config/company";
+import type { SectionContent } from "@/lib/cms-types";
 import { TextReveal } from "@/components/ui/TextReveal";
 
-export function RegistrationSection() {
-  const reg = COMPANY_CONFIG.registration;
+export function RegistrationSection({
+  sectionContent,
+}: {
+  sectionContent?: SectionContent;
+}) {
+  const reg = sectionContent?.registration || COMPANY_CONFIG.registration;
+  const badgeText = sectionContent?.badgeText || "Corporate Registration";
+  const heading =
+    sectionContent?.heading || "Verified Enterprise Foundations";
 
   const rows = [
     { label: "Enterprise Name", value: reg.enterpriseName },
@@ -29,10 +37,10 @@ export function RegistrationSection() {
             <div>
               <span className="inline-flex items-center gap-2 rounded-full border border-electric/35 bg-electric/10 px-4 py-1 text-xs font-medium uppercase tracking-[0.22em] text-electric">
                 <ShieldCheck className="h-3.5 w-3.5 text-gold" />
-                <span>Corporate Registration</span>
+                <span>{badgeText}</span>
               </span>
               <TextReveal
-                text="Verified Enterprise Foundations"
+                text={heading}
                 as="h2"
                 className="mt-4 font-display text-3xl font-bold tracking-tight text-pure sm:text-4xl md:text-5xl"
               />

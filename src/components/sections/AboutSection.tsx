@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { motion, useInView } from "framer-motion";
 import { COMPANY_CONFIG } from "@/config/company";
+import type { SectionContent } from "@/lib/cms-types";
 import { TextReveal } from "@/components/ui/TextReveal";
 import { TiltCard } from "@/components/ui/TiltCard";
 import { useMotionSettings } from "@/components/ui/MotionContext";
@@ -45,8 +46,22 @@ function AnimatedStatNumber({ target }: { target: number }) {
   );
 }
 
-export function AboutSection() {
+export function AboutSection({
+  sectionContent,
+}: {
+  sectionContent?: SectionContent;
+}) {
   const { reducedMotion } = useMotionSettings();
+  const badgeText = sectionContent?.badgeText || "About Navistara Groups";
+  const heading = sectionContent?.heading || COMPANY_CONFIG.about.heading;
+  const paragraphs =
+    sectionContent?.paragraphs && sectionContent.paragraphs.length > 0
+      ? sectionContent.paragraphs
+      : COMPANY_CONFIG.about.paragraphs;
+  const stats =
+    sectionContent?.verifiedStats && sectionContent.verifiedStats.length > 0
+      ? sectionContent.verifiedStats
+      : COMPANY_CONFIG.about.verifiedStats;
 
   return (
     <section
@@ -63,17 +78,17 @@ export function AboutSection() {
         <div className="grid gap-14 lg:grid-cols-12 lg:items-start">
           <div className="lg:col-span-7">
             <span className="inline-flex items-center gap-2 rounded-full border border-electric/30 bg-electric/10 px-4 py-1 text-xs font-medium uppercase tracking-[0.22em] text-electric">
-              About Navistara Groups
+              {badgeText}
             </span>
 
             <TextReveal
-              text={COMPANY_CONFIG.about.heading}
+              text={heading}
               as="h2"
               className="mt-6 font-display text-4xl font-bold tracking-tight text-pure sm:text-5xl md:text-6xl"
             />
 
             <div className="mt-8 space-y-6 text-base leading-relaxed text-platinum sm:text-lg">
-              {COMPANY_CONFIG.about.paragraphs.map((paragraph, index) => (
+              {paragraphs.map((paragraph, index) => (
                 <motion.p
                   key={index}
                   initial={reducedMotion ? false : { opacity: 0, y: 18 }}
@@ -88,7 +103,7 @@ export function AboutSection() {
           </div>
 
           <div className="lg:col-span-5 space-y-5">
-            {COMPANY_CONFIG.about.verifiedStats.map((stat, idx) => (
+            {stats.map((stat, idx) => (
               <TiltCard
                 key={stat.label}
                 className="gradient-border-card p-6 md:p-7"

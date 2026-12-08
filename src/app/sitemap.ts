@@ -1,39 +1,35 @@
 import type { MetadataRoute } from "next";
-import { COMPANY_CONFIG } from "@/config/company";
+import { getSiteSettings, listPages } from "@/lib/cms-store";
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const base = COMPANY_CONFIG.brand.siteUrl;
+export const dynamic = "force-dynamic";
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const [settings, pages] = await Promise.all([
+    getSiteSettings(),
+    listPages({ publicOnly: true }),
+  ]);
+  const base = settings.seo.canonicalBaseUrl.replace(/\/+$/, "");
   const now = new Date();
-  return [
-    {
-      url: base,
-      lastModified: now,
-      changeFrequency: "weekly",
-      priority: 1,
-    },
-    {
-      url: `${base}/roles`,
-      lastModified: now,
-      changeFrequency: "weekly",
-      priority: 0.85,
-    },
-    {
-      url: `${base}/careers`,
-      lastModified: now,
-      changeFrequency: "monthly",
-      priority: 0.7,
-    },
-    {
-      url: `${base}/privacy`,
-      lastModified: now,
-      changeFrequency: "yearly",
-      priority: 0.4,
-    },
-    {
-      url: `${base}/terms`,
-      lastModified: now,
-      changeFrequency: "yearly",
-      priority: 0.4,
-    },
-  ];
+
+  const entries: MetadataRoute.Sitemap = pages.map((page) => ({
+    url: page.slug === "/" ? base : `${base}${page.slug}`,
+    lastModified: page.updatedAt ? new Date(page.updatedAt) : now,
+    changeFrequency: page.slug === "/" ? "weekly" : "monthly",
+    priority: page.slug === "/" ? 1 : 0.75,
+  }));
+
+  for (const extra of settings.seo.sitemapExtraPaths || []) {
+    const clean = extra.startsWith("/") ? extra : `/${extra}`;
+    const url = `${base}${clean}`;
+    if (!entries.some((e) => e.url === url)) {
+      entries.push({
+        url,
+        lastModified: now,
+        changeFrequency: "monthly",
+        priority: 0.6,
+      });
+    }
+  }
+
+  return entries;
 }

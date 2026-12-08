@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { getAdminSession } from "@/lib/admin-auth";
+import { getRequestIp, requireAdminAccess } from "@/lib/admin-auth";
 import {
   upsertDivision,
   type ManagedDivision,
 } from "@/lib/db";
+import { writeAuditLog } from "@/lib/cms-store";
 import type {
   BusinessDivision,
   DivisionClassification,
@@ -36,13 +37,12 @@ function slugifyId(raw: string): string {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getAdminSession();
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, message: "Unauthorized." },
-      { status: 401 }
-    );
-  }
+  const auth = await requireAdminAccess(request, {
+    permission: "manage_content",
+    mutating: true,
+  });
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
 
   let body: Partial<ManagedDivision>;
   try {
@@ -113,6 +113,15 @@ export async function POST(request: NextRequest) {
       },
       session.email
     );
+    await writeAuditLog({
+      actorEmail: session.email,
+      actorRole: session.role,
+      action: "division.upsert",
+      entityType: "division",
+      entityId: saved.id,
+      summary: `Saved division "${saved.name}"`,
+      ipAddress: getRequestIp(request),
+    });
     revalidatePath("/");
     return NextResponse.json({ ok: true, division: saved });
   } catch (err) {

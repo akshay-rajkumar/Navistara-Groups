@@ -15,7 +15,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import { COMPANY_CONFIG, type CompanyRole } from "@/config/company";
+import type { SectionContent } from "@/lib/cms-types";
 import { useMotionSettings } from "@/components/ui/MotionContext";
+import { useSiteSettings } from "@/components/layout/SiteSettingsContext";
 import { MagneticButton } from "@/components/ui/MagneticButton";
 import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
 import { EarthStage, latLonToVector3 } from "./EarthStage";
@@ -149,8 +151,10 @@ function CameraDirector({ progressRef }: CameraDirectorProps) {
 
 interface CinematicJourneyProps {
   roles?: CompanyRole[];
+  sectionContent?: SectionContent;
   onPhaseChange?: (progress: number) => void;
   onJumpToSection: (sectionId: string) => void;
+  onSelectRole?: (roleId: string) => void;
 }
 
 function RoleMarqueeCard({
@@ -172,7 +176,7 @@ function RoleMarqueeCard({
         className="glass-panel absolute bottom-0 left-1/2 flex w-64 -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-electric/30 text-left transition-all duration-300 ease-out group-hover:w-72 group-hover:-translate-y-2 group-hover:border-gold/75 group-hover:bg-midnight/95 group-hover:shadow-[0_24px_60px_rgba(5,5,8,0.92),0_0_28px_rgba(212,175,55,0.22)] group-focus-within:w-72 group-focus-within:-translate-y-2 group-focus-within:border-gold/75 group-focus-within:bg-midnight/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric sm:w-72 sm:group-hover:w-[22rem] sm:group-focus-within:w-[22rem]"
       >
         {/* Employee / Leadership Portrait + Top Badge Only (default state) */}
-        <div className="relative h-[212px] w-full shrink-0 overflow-hidden border-b border-transparent bg-midnight/75 transition-all duration-300 ease-out group-hover:h-48 group-hover:border-pure/10 group-focus-within:h-48 group-focus-within:border-pure/10">
+        <div className="relative h-[212px] w-full shrink-0 overflow-hidden border-b border-transparent bg-midnight/75 transition-all duration-300 ease-out group-hover:h-36 group-hover:border-pure/10 group-focus-within:h-36 group-focus-within:border-pure/10">
           {role.photoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -226,7 +230,7 @@ function RoleMarqueeCard({
         {/* Full Details — Revealed Smoothly on Hover / Focus */}
         <div className="grid grid-rows-[0fr] opacity-0 transition-all duration-300 ease-out group-hover:grid-rows-[1fr] group-hover:opacity-100 group-focus-within:grid-rows-[1fr] group-focus-within:opacity-100">
           <div className="overflow-hidden">
-            <div className="flex flex-col p-4 sm:p-5">
+            <div className="flex flex-col p-3.5 sm:p-4">
               <div className="text-[10px] font-mono uppercase tracking-wider text-platinum/70">
                 {role.department || "Navistara Groups"}
               </div>
@@ -267,13 +271,30 @@ function RoleMarqueeCard({
 
 export function CinematicJourney({
   roles = COMPANY_CONFIG.roles,
+  sectionContent,
   onPhaseChange,
   onJumpToSection,
+  onSelectRole,
 }: CinematicJourneyProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef(0);
   const [uiProgress, setUiProgress] = useState(0);
   const { reducedMotion, webglSupported, isMobile } = useMotionSettings();
+  const settings = useSiteSettings();
+  const openingHeadline =
+    sectionContent?.heading ||
+    settings.homepage.openingHeadline ||
+    COMPANY_CONFIG.opening.headline;
+  const openingSubline =
+    sectionContent?.subheading ||
+    settings.homepage.openingSubline ||
+    COMPANY_CONFIG.opening.subline;
+  const lobbyStatement =
+    sectionContent?.customHtmlNote ||
+    settings.homepage.lobbyStatement ||
+    COMPANY_CONFIG.campus.lobbyStatement;
+  const conceptualNotice =
+    settings.homepage.conceptualNotice || COMPANY_CONFIG.campus.conceptualNotice;
 
   // Repeat published roles so the seamless -50% marquee always spans wide viewports
   const marqueeRoles = useMemo(() => {
@@ -366,14 +387,13 @@ export function CinematicJourney({
             <span>Outer Space → India → Coimbatore, Tamil Nadu</span>
           </div>
           <h1 className="mt-6 font-display text-4xl font-bold tracking-tight text-pure sm:text-6xl">
-            {COMPANY_CONFIG.brand.name}
+            {settings.siteName}
           </h1>
           <p className="mt-3 font-display text-xl text-gradient-gold sm:text-2xl">
-            {COMPANY_CONFIG.brand.primaryTagline}
+            {settings.primaryTagline}
           </p>
           <p className="mt-4 max-w-2xl text-base leading-relaxed text-platinum">
-            {COMPANY_CONFIG.opening.headline}{" "}
-            {COMPANY_CONFIG.campus.lobbyStatement}
+            {openingHeadline} {lobbyStatement}
           </p>
           <div className="mt-8 flex flex-wrap gap-4">
             <MagneticButton
@@ -381,6 +401,12 @@ export function CinematicJourney({
               onClick={() => onJumpToSection("about")}
             >
               Explore Our World
+            </MagneticButton>
+            <MagneticButton
+              variant="secondary"
+              onClick={() => onJumpToSection("roles")}
+            >
+              Meet Our Team
             </MagneticButton>
             <MagneticButton
               variant="gold"
@@ -479,10 +505,10 @@ export function CinematicJourney({
           }`}
         >
           <p className="max-w-2xl font-display text-2xl font-medium tracking-tight text-pure sm:text-4xl md:text-5xl drop-shadow-[0_4px_24px_rgba(5,5,8,0.9)]">
-            {COMPANY_CONFIG.opening.headline}
+            {openingHeadline}
           </p>
           <div className="mt-6 flex flex-col items-center gap-3 text-xs uppercase tracking-[0.28em] text-platinum/85">
-            <span>{COMPANY_CONFIG.opening.subline}</span>
+            <span>{openingSubline}</span>
             <ArrowDown className="h-4 w-4 animate-bounce text-gold" />
           </div>
         </div>
@@ -522,7 +548,7 @@ export function CinematicJourney({
             <div className="pt-14 flex justify-start">
               <div className="glass-panel-gold inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[11px] font-medium tracking-wide text-gold">
                 <Building2 className="h-3.5 w-3.5" />
-                <span>{COMPANY_CONFIG.campus.conceptualNotice}</span>
+                <span>{conceptualNotice}</span>
               </div>
             </div>
 
@@ -531,10 +557,10 @@ export function CinematicJourney({
                 Coimbatore Conceptual Vision
               </p>
               <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-pure sm:text-6xl md:text-7xl drop-shadow-[0_6px_32px_rgba(5,5,8,0.9)]">
-                {COMPANY_CONFIG.brand.name}
+                {settings.siteName}
               </h1>
               <p className="mt-3 font-display text-xl font-medium text-gradient-gold sm:text-3xl">
-                {COMPANY_CONFIG.brand.primaryTagline}
+                {settings.primaryTagline}
               </p>
               <div className="pointer-events-auto mt-7 flex flex-wrap gap-4">
                 <MagneticButton
@@ -568,7 +594,11 @@ export function CinematicJourney({
                     <RoleMarqueeCard
                       key={`${role.id}-${idx}`}
                       role={role}
-                      onSelect={() => onJumpToSection("roles")}
+                      onSelect={() =>
+                        onSelectRole
+                          ? onSelectRole(role.id)
+                          : onJumpToSection("roles")
+                      }
                     />
                   ))}
                 </div>
@@ -583,7 +613,7 @@ export function CinematicJourney({
                   <span>Inside the Ecosystem</span>
                 </div>
                 <p className="mt-2.5 font-display text-xl font-semibold text-pure sm:text-2xl md:text-3xl">
-                  {COMPANY_CONFIG.campus.lobbyStatement}
+                  {lobbyStatement}
                 </p>
                 <p className="mt-1.5 text-xs text-platinum/75">
                   Hover any team card above for full details, select to view all roles, or continue scrolling to explore Navistara Groups.

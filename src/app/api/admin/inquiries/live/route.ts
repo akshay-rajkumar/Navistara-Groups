@@ -1,18 +1,15 @@
-import { NextResponse } from "next/server";
-import { getAdminSession } from "@/lib/admin-auth";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdminAccess } from "@/lib/admin-auth";
 import { isRealtimeConfigured } from "@/lib/neon";
 import { sealAdminInquiriesQuery } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 
-export async function POST() {
-  const session = await getAdminSession();
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, message: "Unauthorized." },
-      { status: 401 }
-    );
-  }
+export async function POST(request: NextRequest) {
+  const access = await requireAdminAccess(request, {
+    permission: "manage_inquiries",
+  });
+  if (!access.ok) return access.response;
 
   if (!isRealtimeConfigured()) {
     return NextResponse.json(

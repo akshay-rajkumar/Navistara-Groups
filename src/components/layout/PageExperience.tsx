@@ -17,8 +17,15 @@ import { InnovationSection } from "@/components/sections/InnovationSection";
 import { VisionMissionSection } from "@/components/sections/VisionMissionSection";
 import { RegistrationSection } from "@/components/sections/RegistrationSection";
 import { FounderSection } from "@/components/sections/FounderSection";
+import Link from "next/link";
 import { RolesSection } from "@/components/sections/RolesSection";
 import { ContactSection } from "@/components/sections/ContactSection";
+import { CustomCmsSection } from "@/components/sections/CustomCmsSection";
+import { useSiteSettings } from "@/components/layout/SiteSettingsContext";
+import {
+  getDefaultSections,
+  type SiteSection,
+} from "@/lib/cms-types";
 import {
   COMPANY_CONFIG,
   type BusinessDivision,
@@ -49,6 +56,8 @@ interface PageExperienceProps {
   initialDivisions?: BusinessDivision[];
   initialProjects?: InnovationProject[];
   initialRoles?: CompanyRole[];
+  initialSections?: SiteSection[];
+  isAdminPreview?: boolean;
   realtimeStatus?: string;
 }
 
@@ -56,17 +65,31 @@ export function PageExperience({
   initialDivisions = COMPANY_CONFIG.divisions,
   initialProjects = COMPANY_CONFIG.projects.items,
   initialRoles = COMPANY_CONFIG.roles,
+  initialSections,
+  isAdminPreview = false,
   realtimeStatus,
 }: PageExperienceProps) {
+  const settings = useSiteSettings();
+  const sections =
+    initialSections && initialSections.length > 0
+      ? initialSections
+      : getDefaultSections();
+  const journeyEnabled =
+    settings.homepage.showJourney &&
+    sections.some((s) => s.sectionKey === "journey" && s.isEnabled);
+
   const [loaderDone, setLoaderDone] = useState(false);
-  const [navVisible, setNavVisible] = useState(false);
+  const [navVisible, setNavVisible] = useState(!journeyEnabled);
+  const [focusedRoleId, setFocusedRoleId] = useState<string | null>(null);
   const lenisRef = useRef<Lenis | null>(null);
   const { reducedMotion } = useMotionSettings();
 
   // Synchronize Lenis smooth scroll with GSAP ScrollTrigger
   useEffect(() => {
-    if (reducedMotion) {
+    if (reducedMotion || !journeyEnabled) {
       setNavVisible(true);
+    }
+    if (reducedMotion) {
       return;
     }
 
@@ -95,13 +118,13 @@ export function PageExperience({
   const handlePhaseChange = useCallback(
     (progress: number) => {
       // Keep top navigation hidden until entering the corporate building doors
-      if (reducedMotion) {
+      if (reducedMotion || !journeyEnabled) {
         setNavVisible(true);
         return;
       }
       setNavVisible(progress >= 0.91);
     },
-    [reducedMotion]
+    [reducedMotion, journeyEnabled]
   );
 
   const jumpToSection = useCallback(
@@ -113,6 +136,27 @@ export function PageExperience({
       } else {
         target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
       }
+    },
+    [reducedMotion]
+  );
+
+  const handleSelectRole = useCallback(
+    (roleId: string) => {
+      setFocusedRoleId(roleId);
+      requestAnimationFrame(() => {
+        const target =
+          document.getElementById(`role-${roleId}`) ??
+          document.getElementById("roles");
+        if (!target) return;
+        if (lenisRef.current && !reducedMotion) {
+          lenisRef.current.scrollTo(target, { offset: -96, duration: 1.4 });
+        } else {
+          target.scrollIntoView({
+            behavior: reducedMotion ? "auto" : "smooth",
+            block: "center",
+          });
+        }
+      });
     },
     [reducedMotion]
   );
@@ -131,21 +175,102 @@ export function PageExperience({
         transition={{ duration: 0.6 }}
         className="relative bg-space text-pure"
       >
-        <CinematicJourney
-          roles={initialRoles}
-          onPhaseChange={handlePhaseChange}
-          onJumpToSection={jumpToSection}
-        />
-
-        <AboutSection />
-        <BusinessEcosystemSection divisions={initialDivisions} />
-        <InnovationSection projects={initialProjects} />
-        <VisionMissionSection />
-        <RegistrationSection />
-        <FounderSection />
-        <RolesSection roles={initialRoles} realtimeStatus={realtimeStatus} />
-        <ContactSection divisions={initialDivisions} />
+        {sections.map((section) => {
+          if (!section.isEnabled) return null;
+          switch (section.sectionKey) {
+            case "journey":
+              if (!settings.homepage.showJourney) return null;
+              return (
+                <CinematicJourney
+                  key={section.id}
+                  roles={initialRoles}
+                  sectionContent={section.content}
+                  onPhaseChange={handlePhaseChange}
+                  onJumpToSection={jumpToSection}
+                  onSelectRole={handleSelectRole}
+                />
+              );
+            case "about":
+              return (
+                <AboutSection
+                  key={section.id}
+                  sectionContent={section.content}
+                />
+              );
+            case "ecosystem":
+              return (
+                <BusinessEcosystemSection
+                  key={section.id}
+                  divisions={initialDivisions}
+                  sectionContent={section.content}
+                />
+              );
+            case "innovation":
+              return (
+                <InnovationSection
+                  key={section.id}
+                  projects={initialProjects}
+                  sectionContent={section.content}
+                />
+              );
+            case "vision":
+              return (
+                <VisionMissionSection
+                  key={section.id}
+                  sectionContent={section.content}
+                />
+              );
+            case "registration":
+              return (
+                <RegistrationSection
+                  key={section.id}
+                  sectionContent={section.content}
+                />
+              );
+            case "founder":
+              return (
+                <FounderSection
+                  key={section.id}
+                  sectionContent={section.content}
+                />
+              );
+            case "roles":
+              return (
+                <RolesSection
+                  key={section.id}
+                  roles={initialRoles}
+                  realtimeStatus={realtimeStatus}
+                  focusedRoleId={focusedRoleId}
+                  onClearFocusedRole={() => setFocusedRoleId(null)}
+                  sectionContent={section.content}
+                />
+              );
+            case "contact":
+              return (
+                <ContactSection
+                  key={section.id}
+                  divisions={initialDivisions}
+                  sectionContent={section.content}
+                />
+              );
+            default:
+              return <CustomCmsSection key={section.id} section={section} />;
+          }
+        })}
       </motion.main>
+
+      {isAdminPreview && (
+        <div className="fixed bottom-4 right-4 z-[90] flex items-center gap-3 rounded-full border border-gold/60 bg-space/90 px-4 py-2 text-xs text-gold shadow-2xl backdrop-blur-xl">
+          <span className="h-2 w-2 rounded-full bg-gold animate-pulse" />
+          <span className="font-semibold">Admin Draft Preview</span>
+          <Link
+            href="/admin"
+            className="rounded-full bg-gold px-3 py-1 text-[11px] font-bold text-space hover:opacity-90"
+          >
+            Back to Console
+          </Link>
+        </div>
+      )}
 
       <Footer />
     </>

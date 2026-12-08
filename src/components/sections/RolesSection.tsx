@@ -1,16 +1,22 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowLeft, ArrowUpRight, Briefcase, Crown, Users } from "lucide-react";
 import {
   COMPANY_CONFIG,
   type CompanyRole,
   type RoleCategory,
 } from "@/config/company";
+import type { SectionContent } from "@/lib/cms-types";
 import { TextReveal } from "@/components/ui/TextReveal";
 import { TiltCard } from "@/components/ui/TiltCard";
 import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
+import { useMotionSettings } from "@/components/ui/MotionContext";
+
+gsap.registerPlugin(ScrollTrigger);
 
 type RoleTab = "all" | RoleCategory;
 
@@ -18,6 +24,9 @@ interface RolesSectionProps {
   roles?: readonly CompanyRole[];
   standalone?: boolean;
   realtimeStatus?: string;
+  focusedRoleId?: string | null;
+  onClearFocusedRole?: () => void;
+  sectionContent?: SectionContent;
 }
 
 const ROLE_TABS: { id: RoleTab; label: string }[] = [
@@ -26,11 +35,27 @@ const ROLE_TABS: { id: RoleTab; label: string }[] = [
   { id: "employee", label: "Employees" },
 ];
 
-function RoleCard({ role }: { role: CompanyRole }) {
+function RoleCard({
+  role,
+  highlighted = false,
+}: {
+  role: CompanyRole;
+  highlighted?: boolean;
+}) {
   const isExecutive = role.category === "founder_ceo";
 
   return (
-    <TiltCard className="gradient-border-card flex h-full flex-col overflow-hidden">
+    <div
+      id={`role-${role.id}`}
+      className="role-card-item h-full"
+    >
+      <TiltCard
+        className={`gradient-border-card flex h-full flex-col overflow-hidden transition-shadow duration-500 ${
+          highlighted
+            ? "ring-2 ring-gold shadow-[0_0_40px_rgba(212,175,55,0.28)]"
+            : ""
+        }`}
+      >
       {/* Portrait Area */}
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-midnight/70 border-b border-pure/10">
         {role.photoUrl ? (
@@ -111,6 +136,7 @@ function RoleCard({ role }: { role: CompanyRole }) {
         </div>
       </div>
     </TiltCard>
+    </div>
   );
 }
 
@@ -118,8 +144,26 @@ export function RolesSection({
   roles = COMPANY_CONFIG.roles,
   standalone = false,
   realtimeStatus,
+  focusedRoleId = null,
+  onClearFocusedRole,
+  sectionContent,
 }: RolesSectionProps) {
+  const badgeText =
+    sectionContent?.badgeText || "Leadership & Company Roles";
+  const heading = sectionContent?.heading || "People Building Navistara.";
+  const subheading =
+    sectionContent?.subheading ||
+    "Explore our leadership team, founders, and operational members driving Navistara Groups across technology, media, and emerging ventures.";
   const [activeTab, setActiveTab] = useState<RoleTab>("all");
+  const sectionRef = useRef<HTMLElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const { reducedMotion } = useMotionSettings();
+
+  useEffect(() => {
+    if (focusedRoleId) {
+      setActiveTab("all");
+    }
+  }, [focusedRoleId]);
 
   const counts = useMemo(
     () => ({
@@ -138,8 +182,44 @@ export function RolesSection({
     [roles, activeTab]
   );
 
+  // Integrate front-page Roles section with GSAP ScrollTrigger staggered card reveals
+  useEffect(() => {
+    if (standalone || reducedMotion || !gridRef.current) return;
+
+    const cards = gridRef.current.querySelectorAll(".role-card-item");
+    if (cards.length === 0) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        cards,
+        { y: 26, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.65,
+          stagger: 0.08,
+          ease: "power3.out",
+          clearProps: "transform,opacity",
+          scrollTrigger: {
+            trigger: gridRef.current,
+            start: "top 86%",
+            once: true,
+          },
+        }
+      );
+    }, sectionRef);
+
+    const rafId = requestAnimationFrame(() => ScrollTrigger.refresh());
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ctx.revert();
+    };
+  }, [standalone, reducedMotion, visibleRoles.length, activeTab]);
+
   return (
     <section
+      ref={sectionRef}
       id="roles"
       aria-labelledby="roles-heading"
       className={`relative px-6 md:px-12 ${
@@ -167,7 +247,7 @@ export function RolesSection({
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="inline-flex items-center gap-2 rounded-full border border-gold/35 bg-gold/10 px-4 py-1 text-xs font-medium uppercase tracking-[0.22em] text-gold">
                 <Users className="h-3.5 w-3.5" />
-                <span>Leadership & Company Roles</span>
+                <span>{badgeText}</span>
               </span>
               {realtimeStatus === "live" && (
                 <span
@@ -185,18 +265,18 @@ export function RolesSection({
                 id="roles-heading"
                 className="mt-5 font-display text-4xl font-bold tracking-tight text-pure sm:text-5xl md:text-6xl"
               >
-                People Building Navistara.
+                {heading}
               </h1>
             ) : (
               <TextReveal
-                text="People Building Navistara."
+                text={heading}
                 as="h2"
                 className="mt-5 font-display text-4xl font-bold tracking-tight text-pure sm:text-5xl md:text-6xl"
               />
             )}
 
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-platinum sm:text-base">
-              Explore our leadership team, founders, and operational members driving Navistara Groups across technology, media, and emerging ventures.
+              {subheading}
             </p>
           </div>
 
@@ -215,7 +295,10 @@ export function RolesSection({
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      onClearFocusedRole?.();
+                    }}
                     className={`rounded-full px-4 py-2 text-xs font-semibold tracking-wider transition ${
                       selected
                         ? tab.id === "founder_ceo"
@@ -251,9 +334,16 @@ export function RolesSection({
               : "No company roles are published yet."}
           </div>
         ) : (
-          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div
+            ref={gridRef}
+            className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3"
+          >
             {visibleRoles.map((role) => (
-              <RoleCard key={role.id} role={role} />
+              <RoleCard
+                key={role.id}
+                role={role}
+                highlighted={focusedRoleId === role.id}
+              />
             ))}
           </div>
         )}

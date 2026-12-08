@@ -1,19 +1,16 @@
-import { NextResponse } from "next/server";
-import { getAdminSession } from "@/lib/admin-auth";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdminAccess } from "@/lib/admin-auth";
 import { listInquiries } from "@/lib/db";
 import { getMailConfigSummary } from "@/lib/mail";
 import { sealAdminInquiriesQuery } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const session = await getAdminSession();
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, message: "Unauthorized." },
-      { status: 401 }
-    );
-  }
+export async function GET(request: NextRequest) {
+  const auth = await requireAdminAccess(request, {
+    permission: "manage_inquiries",
+  });
+  if (!auth.ok) return auth.response;
 
   try {
     const [inquiries, sealedInquiriesQuery] = await Promise.all([

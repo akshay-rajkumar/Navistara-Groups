@@ -4,9 +4,17 @@ import React from "react";
 import Link from "next/link";
 import { COMPANY_CONFIG } from "@/config/company";
 import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
+import { useSiteSettings } from "@/components/layout/SiteSettingsContext";
 
 export function Footer() {
   const year = new Date().getFullYear();
+  const settings = useSiteSettings();
+  const enterpriseLinks = settings.footerLinks.filter(
+    (l) => l.group === "Enterprise" && l.visible !== false
+  );
+  const governanceLinks = settings.footerLinks.filter(
+    (l) => l.group === "Governance" && l.visible !== false
+  );
 
   return (
     <footer className="relative border-t border-pure/10 bg-space px-6 py-16 md:px-12">
@@ -14,18 +22,16 @@ export function Footer() {
         <div className="grid gap-10 md:grid-cols-12">
           <div className="md:col-span-5 space-y-4">
             <div className="flex items-center gap-3.5">
-              <NavistaraLogo size={54} glow />
+              <NavistaraLogo size={54} glow src={settings.logoUrl} />
               <div>
                 <h2 className="font-display text-lg font-bold tracking-[0.16em] text-pure">
-                  {COMPANY_CONFIG.brand.name}
+                  {settings.siteName}
                 </h2>
-                <p className="text-xs text-gold">
-                  {COMPANY_CONFIG.brand.primaryTagline}
-                </p>
+                <p className="text-xs text-gold">{settings.primaryTagline}</p>
               </div>
             </div>
             <p className="max-w-sm text-sm leading-relaxed text-platinum/75">
-              {COMPANY_CONFIG.brand.closingStatement}
+              {settings.closingStatement}
             </p>
             <p className="text-[11px] text-platinum/50">
               {COMPANY_CONFIG.earthSequence.imageryAttribution}
@@ -38,31 +44,13 @@ export function Footer() {
                 Enterprise
               </h3>
               <ul className="space-y-2 text-platinum/80">
-                <li>
-                  <Link href="/#about" className="hover:text-pure transition">
-                    About
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/#ecosystem" className="hover:text-pure transition">
-                    Business Divisions
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/#innovation" className="hover:text-pure transition">
-                    Innovation
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/roles" className="hover:text-pure transition">
-                    Company Roles & Team
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/careers" className="hover:text-pure transition">
-                    Careers
-                  </Link>
-                </li>
+                {enterpriseLinks.map((link) => (
+                  <li key={link.id}>
+                    <Link href={link.href} className="hover:text-pure transition">
+                      {link.label}
+                    </Link>
+                  </li>
+                ))}
               </ul>
             </div>
 
@@ -71,21 +59,13 @@ export function Footer() {
                 Governance
               </h3>
               <ul className="space-y-2 text-platinum/80">
-                <li>
-                  <Link href="/#contact" className="hover:text-pure transition">
-                    Contact
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/privacy" className="hover:text-pure transition">
-                    Privacy Policy
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/terms" className="hover:text-pure transition">
-                    Terms & Conditions
-                  </Link>
-                </li>
+                {governanceLinks.map((link) => (
+                  <li key={link.id}>
+                    <Link href={link.href} className="hover:text-pure transition">
+                      {link.label}
+                    </Link>
+                  </li>
+                ))}
               </ul>
             </div>
           </div>
@@ -94,19 +74,22 @@ export function Footer() {
             <h3 className="text-xs font-semibold uppercase tracking-widest text-gold">
               Connect
             </h3>
-            {COMPANY_CONFIG.contact.businessEmail && (
+            {settings.contactEmail && (
               <p className="text-sm">
                 <a
-                  href={`mailto:${COMPANY_CONFIG.contact.businessEmail}`}
+                  href={`mailto:${settings.contactEmail}`}
                   className="text-electric hover:text-gold transition"
                 >
-                  {COMPANY_CONFIG.contact.businessEmail}
+                  {settings.contactEmail}
                 </a>
               </p>
             )}
-            {COMPANY_CONFIG.socialLinks.length > 0 ? (
+            {settings.contactPhone && (
+              <p className="text-xs text-platinum/80">{settings.contactPhone}</p>
+            )}
+            {settings.socialLinks.length > 0 ? (
               <ul className="space-y-2 text-sm text-platinum/80">
-                {COMPANY_CONFIG.socialLinks.map((social) => (
+                {settings.socialLinks.map((social) => (
                   <li key={social.label}>
                     <a
                       href={social.href}
@@ -121,7 +104,7 @@ export function Footer() {
               </ul>
             ) : (
               <p className="text-xs leading-relaxed text-platinum/55">
-                {COMPANY_CONFIG.registration.registeredLocation}
+                {settings.registeredLocation}
               </p>
             )}
           </div>
@@ -129,9 +112,9 @@ export function Footer() {
 
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-pure/10 pt-8 text-xs text-platinum/60 sm:flex-row">
           <p>
-            © {year} {COMPANY_CONFIG.brand.name}. All rights reserved.
+            © {year} {settings.siteName}. All rights reserved.
           </p>
-          <p>{COMPANY_CONFIG.registration.registeredLocation}</p>
+          <p>{settings.registeredLocation}</p>
         </div>
       </div>
     </footer>

@@ -43,8 +43,8 @@ export const publishedDivisionsQuery = rawSql<ManagedDivision>(
 
 export const publishedProjectsQuery = rawSql<ManagedProject>(
   `SELECT id, title, subtitle, status, division, summary, objectives,
-     timeline_label AS "timelineLabel", sort_order AS "sortOrder",
-     is_published AS "isPublished"
+     timeline_label AS "timelineLabel", project_url AS "projectUrl",
+     sort_order AS "sortOrder", is_published AS "isPublished"
    FROM innovation_projects
    WHERE is_published = TRUE
    ORDER BY sort_order ASC, id ASC`

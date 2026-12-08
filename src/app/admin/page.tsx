@@ -19,6 +19,17 @@ export default async function AdminPage() {
   return (
     <AdminDashboard
       initialSessionEmail={session?.email ?? null}
+      initialUser={
+        session
+          ? {
+              userId: session.userId,
+              email: session.email,
+              fullName: session.fullName,
+              role: session.role,
+              permissions: session.permissions,
+            }
+          : null
+      }
       authConfigured={isAdminAuthConfigured()}
       dbConfigured={isDatabaseConfigured()}
       neonStatus={getNeonServiceStatus()}

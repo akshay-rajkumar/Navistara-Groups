@@ -8,6 +8,15 @@ export async function GET() {
     {
       authenticated: Boolean(session),
       email: session?.email ?? null,
+      user: session
+        ? {
+            userId: session.userId,
+            email: session.email,
+            fullName: session.fullName,
+            role: session.role,
+            permissions: session.permissions,
+          }
+        : null,
       authConfigured: isAdminAuthConfigured(),
       dbConfigured: isDatabaseConfigured(),
     },

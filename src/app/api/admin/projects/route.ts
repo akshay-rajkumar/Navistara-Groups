@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { getAdminSession } from "@/lib/admin-auth";
+import { getRequestIp, requireAdminAccess } from "@/lib/admin-auth";
 import {
   upsertProject,
   type ManagedProject,
 } from "@/lib/db";
+import { sanitizeSafeUrl, writeAuditLog } from "@/lib/cms-store";
 import type { ProjectStatus } from "@/config/company";
 
 const ALLOWED_STATUSES = new Set<ProjectStatus>([
@@ -22,13 +23,12 @@ function slugifyId(raw: string): string {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getAdminSession();
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, message: "Unauthorized." },
-      { status: 401 }
-    );
-  }
+  const auth = await requireAdminAccess(request, {
+    permission: "manage_content",
+    mutating: true,
+  });
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
 
   let body: Partial<ManagedProject>;
   try {
@@ -66,6 +66,24 @@ export async function POST(request: NextRequest) {
     .map((o) => String(o).trim())
     .filter(Boolean);
 
+  const rawProjectUrl =
+    typeof body.projectUrl === "string" ? body.projectUrl.trim() : "";
+  let projectUrl: string | null = null;
+  if (rawProjectUrl) {
+    const safe = sanitizeSafeUrl(rawProjectUrl);
+    if (!safe) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message:
+            "Project Redirect URL must start with / (internal page) or https:// / http://.",
+        },
+        { status: 400 }
+      );
+    }
+    projectUrl = safe;
+  }
+
   try {
     const saved = await upsertProject(
       {
@@ -77,6 +95,7 @@ export async function POST(request: NextRequest) {
         summary,
         objectives,
         timelineLabel: timelineLabel || "Planning Phase",
+        projectUrl,
         sortOrder: Number.isFinite(Number(body.sortOrder))
           ? Number(body.sortOrder)
           : 1,
@@ -84,6 +103,15 @@ export async function POST(request: NextRequest) {
       },
       session.email
     );
+    await writeAuditLog({
+      actorEmail: session.email,
+      actorRole: session.role,
+      action: "project.upsert",
+      entityType: "project",
+      entityId: saved.id,
+      summary: `Saved project "${saved.title}"`,
+      ipAddress: getRequestIp(request),
+    });
     revalidatePath("/");
     return NextResponse.json({ ok: true, project: saved });
   } catch (err) {

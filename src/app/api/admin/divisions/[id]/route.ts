@@ -1,19 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { getAdminSession } from "@/lib/admin-auth";
+import { getRequestIp, requireAdminAccess } from "@/lib/admin-auth";
 import { deleteDivision } from "@/lib/db";
+import { writeAuditLog } from "@/lib/cms-store";
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = await getAdminSession();
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, message: "Unauthorized." },
-      { status: 401 }
-    );
-  }
+  const auth = await requireAdminAccess(request, {
+    permission: "manage_content",
+    mutating: true,
+  });
+  if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
   if (!id) {
@@ -31,6 +30,15 @@ export async function DELETE(
         { status: 404 }
       );
     }
+    await writeAuditLog({
+      actorEmail: auth.session.email,
+      actorRole: auth.session.role,
+      action: "division.delete",
+      entityType: "division",
+      entityId: id,
+      summary: `Deleted division ${id}`,
+      ipAddress: getRequestIp(request),
+    });
     revalidatePath("/");
     return NextResponse.json({ ok: true, id });
   } catch (err) {

@@ -4,29 +4,23 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, Sparkles, X } from "lucide-react";
-import { COMPANY_CONFIG } from "@/config/company";
 import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
 import { useMotionSettings } from "@/components/ui/MotionContext";
+import { useSiteSettings } from "@/components/layout/SiteSettingsContext";
 
 interface NavbarProps {
   visible: boolean;
   onNavigate?: (id: string) => void;
 }
 
-const NAV_ITEMS: Array<{ id?: string; href?: string; label: string }> = [
-  { id: "about", label: "About" },
-  { id: "ecosystem", label: "Ecosystem" },
-  { id: "innovation", label: "Innovation" },
-  { id: "vision", label: "Vision" },
-  { href: "/roles", label: "Roles" },
-  { id: "registration", label: "Registration" },
-  { id: "contact", label: "Contact" },
-];
-
 export function Navbar({ visible, onNavigate }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
   const { reducedMotion, setReducedMotion } = useMotionSettings();
+  const settings = useSiteSettings();
+  const navItems = [...settings.navItems]
+    .filter((item) => item.visible !== false)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
 
   const handleLinkClick = (id: string) => {
     setMobileOpen(false);
@@ -54,37 +48,25 @@ export function Navbar({ visible, onNavigate }: NavbarProps) {
           href="/"
           className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric rounded-full pr-2"
         >
-          <NavistaraLogo size={38} />
+          <NavistaraLogo size={38} src={settings.logoUrl} />
           <div className="leading-tight">
             <span className="block font-display text-sm font-bold tracking-[0.14em] text-pure">
-              {COMPANY_CONFIG.brand.name}
+              {settings.siteName}
             </span>
             <span className="hidden sm:block text-[10px] tracking-wider text-gold/90">
-              {COMPANY_CONFIG.brand.primaryTagline}
+              {settings.primaryTagline}
             </span>
           </div>
         </Link>
 
         {/* Desktop Links */}
         <div className="hidden lg:flex items-center gap-6">
-          {NAV_ITEMS.map((item) =>
-            item.href ? (
-              <Link
-                key={item.label}
-                href={item.href}
-                className={`text-xs font-medium uppercase tracking-[0.14em] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric rounded px-1.5 py-0.5 ${
-                  pathname === item.href
-                    ? "text-gold"
-                    : "text-platinum hover:text-pure"
-                }`}
-              >
-                {item.label}
-              </Link>
-            ) : onNavigate ? (
+          {navItems.map((item) =>
+            onNavigate && item.sectionId ? (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => handleLinkClick(item.id!)}
+                onClick={() => handleLinkClick(item.sectionId!)}
                 className="text-xs font-medium uppercase tracking-[0.14em] text-platinum transition hover:text-pure focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric rounded px-1 py-0.5"
               >
                 {item.label}
@@ -92,8 +74,12 @@ export function Navbar({ visible, onNavigate }: NavbarProps) {
             ) : (
               <Link
                 key={item.id}
-                href={`/#${item.id}`}
-                className="text-xs font-medium uppercase tracking-[0.14em] text-platinum transition hover:text-pure focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric rounded px-1 py-0.5"
+                href={item.href || `/#${item.sectionId || item.id}`}
+                className={`text-xs font-medium uppercase tracking-[0.14em] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric rounded px-1.5 py-0.5 ${
+                  pathname === item.href
+                    ? "text-gold"
+                    : "text-platinum hover:text-pure"
+                }`}
               >
                 {item.label}
               </Link>
@@ -155,25 +141,12 @@ export function Navbar({ visible, onNavigate }: NavbarProps) {
       {mobileOpen && (
         <div className="mx-4 mt-2 rounded-2xl border border-platinum/15 bg-space/95 p-5 backdrop-blur-2xl lg:hidden shadow-2xl">
           <div className="flex flex-col gap-3">
-            {NAV_ITEMS.map((item) =>
-              item.href ? (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  onClick={() => setMobileOpen(false)}
-                  className={`rounded-xl px-3 py-2.5 text-left text-sm font-medium tracking-wide transition hover:bg-midnight ${
-                    pathname === item.href
-                      ? "text-gold bg-midnight/60"
-                      : "text-platinum hover:text-pure"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              ) : onNavigate ? (
+            {navItems.map((item) =>
+              onNavigate && item.sectionId ? (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => handleLinkClick(item.id!)}
+                  onClick={() => handleLinkClick(item.sectionId!)}
                   className="rounded-xl px-3 py-2.5 text-left text-sm font-medium tracking-wide text-platinum transition hover:bg-midnight hover:text-pure"
                 >
                   {item.label}
@@ -181,9 +154,13 @@ export function Navbar({ visible, onNavigate }: NavbarProps) {
               ) : (
                 <Link
                   key={item.id}
-                  href={`/#${item.id}`}
+                  href={item.href || `/#${item.sectionId || item.id}`}
                   onClick={() => setMobileOpen(false)}
-                  className="rounded-xl px-3 py-2.5 text-left text-sm font-medium tracking-wide text-platinum transition hover:bg-midnight hover:text-pure"
+                  className={`rounded-xl px-3 py-2.5 text-left text-sm font-medium tracking-wide transition hover:bg-midnight ${
+                    pathname === item.href
+                      ? "text-gold bg-midnight/60"
+                      : "text-platinum hover:text-pure"
+                  }`}
                 >
                   {item.label}
                 </Link>

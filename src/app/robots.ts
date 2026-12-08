@@ -1,13 +1,24 @@
 import type { MetadataRoute } from "next";
-import { COMPANY_CONFIG } from "@/config/company";
+import { getSiteSettings } from "@/lib/cms-store";
 
-export default function robots(): MetadataRoute.Robots {
+export const dynamic = "force-dynamic";
+
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  const settings = await getSiteSettings();
+  const base = settings.seo.canonicalBaseUrl.replace(/\/+$/, "");
+
   return {
     rules: {
       userAgent: "*",
-      allow: "/",
-      disallow: ["/api/", "/admin"],
+      allow:
+        settings.seo.robotsAllowPaths.length > 0
+          ? settings.seo.robotsAllowPaths
+          : "/",
+      disallow:
+        settings.seo.robotsDisallowPaths.length > 0
+          ? settings.seo.robotsDisallowPaths
+          : ["/api/", "/admin"],
     },
-    sitemap: `${COMPANY_CONFIG.brand.siteUrl}/sitemap.xml`,
+    sitemap: `${base}/sitemap.xml`,
   };
 }

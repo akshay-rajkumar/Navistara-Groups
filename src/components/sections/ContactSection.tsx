@@ -10,8 +10,10 @@ import {
   Send,
 } from "lucide-react";
 import { COMPANY_CONFIG, type BusinessDivision } from "@/config/company";
+import type { SectionContent } from "@/lib/cms-types";
 import { TextReveal } from "@/components/ui/TextReveal";
 import { MagneticButton } from "@/components/ui/MagneticButton";
+import { useSiteSettings } from "@/components/layout/SiteSettingsContext";
 
 interface FormState {
   fullName: string;
@@ -35,9 +37,28 @@ const INITIAL_STATE: FormState = {
 
 export function ContactSection({
   divisions = COMPANY_CONFIG.divisions,
+  sectionContent,
 }: {
   divisions?: BusinessDivision[];
+  sectionContent?: SectionContent;
 }) {
+  const settings = useSiteSettings();
+  const badgeText = sectionContent?.badgeText || "Connect With Us";
+  const heading = sectionContent?.heading || COMPANY_CONFIG.contact.heading;
+  const subheading =
+    sectionContent?.subheading ||
+    "Whether exploring custom technology portals, creative storytelling, or ecosystem collaborations across India, our team welcomes thoughtful inquiries.";
+  const businessEmail =
+    sectionContent?.contact?.businessEmail ||
+    settings.contactEmail ||
+    COMPANY_CONFIG.contact.businessEmail;
+  const businessPhone =
+    sectionContent?.contact?.businessPhone ||
+    settings.contactPhone ||
+    COMPANY_CONFIG.contact.businessPhone;
+  const registeredLocation =
+    settings.registeredLocation ||
+    COMPANY_CONFIG.registration.registeredLocation;
   const [form, setForm] = useState<FormState>(INITIAL_STATE);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -147,17 +168,17 @@ export function ContactSection({
           {/* Left Column */}
           <div className="lg:col-span-5">
             <span className="inline-flex items-center gap-2 rounded-full border border-electric/35 bg-electric/10 px-4 py-1 text-xs font-medium uppercase tracking-[0.22em] text-electric">
-              Connect With Us
+              {badgeText}
             </span>
 
             <TextReveal
-              text={COMPANY_CONFIG.contact.heading}
+              text={heading}
               as="h2"
               className="mt-5 font-display text-4xl font-bold tracking-tight text-pure sm:text-5xl"
             />
 
             <p className="mt-5 text-base leading-relaxed text-platinum">
-              Whether exploring custom technology portals, creative storytelling, or ecosystem collaborations across India, our team welcomes thoughtful inquiries.
+              {subheading}
             </p>
 
             <div className="mt-9 space-y-4">
@@ -168,7 +189,7 @@ export function ContactSection({
                     Registered Region
                   </h3>
                   <p className="mt-1 text-sm text-platinum/80">
-                    {COMPANY_CONFIG.registration.registeredLocation}
+                    {registeredLocation}
                   </p>
                 </div>
               </div>
@@ -179,24 +200,23 @@ export function ContactSection({
                   <h3 className="font-display text-sm font-semibold text-pure">
                     Business Email
                   </h3>
-                  {COMPANY_CONFIG.contact.businessEmail ? (
+                  {businessEmail ? (
                     <a
-                      href={`mailto:${COMPANY_CONFIG.contact.businessEmail}`}
+                      href={`mailto:${businessEmail}`}
                       className="mt-1 inline-block text-sm text-electric hover:underline"
                     >
-                      {COMPANY_CONFIG.contact.businessEmail}
+                      {businessEmail}
                     </a>
                   ) : (
                     <p className="mt-1 text-xs text-platinum/65">
-                      Configurable via{" "}
-                      <code className="text-gold">NEXT_PUBLIC_CONTACT_EMAIL</code>{" "}
-                      or <code className="text-gold">src/config/company.ts</code>.
+                      Configurable via Admin Console Settings or{" "}
+                      <code className="text-gold">NEXT_PUBLIC_CONTACT_EMAIL</code>.
                     </p>
                   )}
                 </div>
               </div>
 
-              {COMPANY_CONFIG.contact.businessPhone && (
+              {businessPhone && (
                 <div className="glass-panel rounded-2xl p-5 flex items-start gap-4">
                   <Phone className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
                   <div>
@@ -204,7 +224,7 @@ export function ContactSection({
                       Business Phone
                     </h3>
                     <p className="mt-1 text-sm text-platinum/80">
-                      {COMPANY_CONFIG.contact.businessPhone}
+                      {businessPhone}
                     </p>
                   </div>
                 </div>

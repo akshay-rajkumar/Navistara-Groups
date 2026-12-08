@@ -1,15 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  authenticateAdminUser,
   checkLoginRateLimit,
+  checkSameOrigin,
   clearFailedLogins,
+  getRequestIp,
   getSessionCookieConfig,
   isAdminAuthConfigured,
   recordFailedLogin,
   signSessionToken,
-  verifyAdminCredentials,
 } from "@/lib/admin-auth";
+import { writeAuditLog } from "@/lib/cms-store";
 
 export async function POST(request: NextRequest) {
+  if (!checkSameOrigin(request)) {
+    return NextResponse.json(
+      { ok: false, message: "Invalid request origin." },
+      { status: 403 }
+    );
+  }
+
   if (!isAdminAuthConfigured()) {
     return NextResponse.json(
       {
@@ -21,10 +31,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const ip =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown";
-
+  const ip = getRequestIp(request);
   const limit = checkLoginRateLimit(ip);
   if (!limit.allowed) {
     return NextResponse.json(
@@ -56,19 +63,39 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (!verifyAdminCredentials(email, password)) {
+  const auth = await authenticateAdminUser(email, password);
+  if (!auth.ok) {
     recordFailedLogin(ip);
+    await writeAuditLog({
+      actorEmail: email.toLowerCase(),
+      actorRole: "viewer",
+      action: "auth.login_failed",
+      entityType: "session",
+      summary: `Failed admin login attempt for ${email.toLowerCase()}`,
+      ipAddress: ip,
+    });
     return NextResponse.json(
-      { ok: false, message: "Invalid admin email or password." },
-      { status: 401 }
+      { ok: false, message: auth.reason },
+      { status: auth.status }
     );
   }
 
   clearFailedLogins(ip);
-  const token = signSessionToken(email);
+  const token = signSessionToken(auth.user);
+  await writeAuditLog({
+    actorEmail: auth.user.email,
+    actorRole: auth.user.role,
+    action: "auth.login",
+    entityType: "session",
+    entityId: auth.user.userId,
+    summary: `Signed into Admin Console as ${auth.user.role}`,
+    ipAddress: ip,
+  });
+
   const res = NextResponse.json({
     ok: true,
-    email: email.toLowerCase(),
+    email: auth.user.email,
+    user: auth.user,
   });
   res.cookies.set(getSessionCookieConfig(token));
   return res;

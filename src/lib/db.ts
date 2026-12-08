@@ -15,6 +15,20 @@ import {
   getNeonDirectDatabaseUrl,
   getNeonPostgresEnv,
 } from "@/lib/neon";
+import {
+  getDefaultMediaAssets,
+  getDefaultPages,
+  getDefaultSections,
+  getDefaultSiteSettings,
+  ROLE_DEFAULT_PERMISSIONS,
+  type AdminUser,
+  type AuditLogEntry,
+  type ContentRevision,
+  type MediaAsset,
+  type SitePage,
+  type SiteSection,
+  type SiteSettings,
+} from "@/lib/cms-types";
 
 export interface ManagedDivision extends BusinessDivision {
   sortOrder: number;
@@ -66,15 +80,36 @@ export interface CardsPayload {
   source: "database" | "local" | "defaults";
 }
 
-interface LocalStoreData {
+export interface StoredAdminUser extends AdminUser {
+  passwordHash: string;
+}
+
+export interface StoredAnalyticsEvent {
+  id: string;
+  path: string;
+  referrer: string;
+  userAgentType: "desktop" | "mobile" | "tablet";
+  sessionHash: string;
+  createdAt: string;
+}
+
+export interface LocalStoreData {
   divisions: ManagedDivision[];
   projects: ManagedProject[];
   roles: ManagedRole[];
   inquiries?: ContactInquiry[];
+  pages?: SitePage[];
+  sections?: SiteSection[];
+  revisions?: ContentRevision[];
+  media?: MediaAsset[];
+  users?: StoredAdminUser[];
+  settings?: SiteSettings;
+  auditLogs?: AuditLogEntry[];
+  analyticsEvents?: StoredAnalyticsEvent[];
 }
 
 const LOCAL_STORE_PATH = path.join(process.cwd(), ".data", "cms-store.json");
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 5;
 
 declare global {
   // eslint-disable-next-line no-var
@@ -132,13 +167,19 @@ function getPool(): Pool {
   return globalThis.__navistaraPgPool;
 }
 
+export async function getDbPool(): Promise<Pool> {
+  const pool = getPool();
+  await ensureSchema(pool);
+  return pool;
+}
+
 export async function ensureDatabaseReady(): Promise<void> {
   if (!isDatabaseConfigured()) return;
   const pool = getPool();
   await ensureSchema(pool);
 }
 
-function readLocalStore(): LocalStoreData {
+export function readLocalStore(): LocalStoreData {
   const defaults = getDefaultCards();
   try {
     if (!fs.existsSync(LOCAL_STORE_PATH)) {
@@ -146,6 +187,15 @@ function readLocalStore(): LocalStoreData {
         divisions: defaults.divisions,
         projects: defaults.projects,
         roles: defaults.roles,
+        inquiries: [],
+        pages: getDefaultPages(),
+        sections: getDefaultSections(),
+        revisions: [],
+        media: getDefaultMediaAssets(),
+        users: [],
+        settings: getDefaultSiteSettings(),
+        auditLogs: [],
+        analyticsEvents: [],
       };
     }
     const raw = fs.readFileSync(LOCAL_STORE_PATH, "utf8");
@@ -159,6 +209,20 @@ function readLocalStore(): LocalStoreData {
         : defaults.projects,
       roles: Array.isArray(parsed.roles) ? parsed.roles : defaults.roles,
       inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
+      pages: Array.isArray(parsed.pages) ? parsed.pages : getDefaultPages(),
+      sections: Array.isArray(parsed.sections)
+        ? parsed.sections
+        : getDefaultSections(),
+      revisions: Array.isArray(parsed.revisions) ? parsed.revisions : [],
+      media: Array.isArray(parsed.media)
+        ? parsed.media
+        : getDefaultMediaAssets(),
+      users: Array.isArray(parsed.users) ? parsed.users : [],
+      settings: parsed.settings ? parsed.settings : getDefaultSiteSettings(),
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      analyticsEvents: Array.isArray(parsed.analyticsEvents)
+        ? parsed.analyticsEvents
+        : [],
     };
   } catch {
     return {
@@ -166,11 +230,19 @@ function readLocalStore(): LocalStoreData {
       projects: defaults.projects,
       roles: defaults.roles,
       inquiries: [],
+      pages: getDefaultPages(),
+      sections: getDefaultSections(),
+      revisions: [],
+      media: getDefaultMediaAssets(),
+      users: [],
+      settings: getDefaultSiteSettings(),
+      auditLogs: [],
+      analyticsEvents: [],
     };
   }
 }
 
-function writeLocalStore(data: LocalStoreData): void {
+export function writeLocalStore(data: LocalStoreData): void {
   fs.mkdirSync(path.dirname(LOCAL_STORE_PATH), { recursive: true });
   fs.writeFileSync(LOCAL_STORE_PATH, JSON.stringify(data, null, 2), "utf8");
 }
@@ -226,11 +298,15 @@ async function ensureSchema(pool: Pool): Promise<void> {
       summary TEXT NOT NULL,
       objectives JSONB NOT NULL DEFAULT '[]'::jsonb,
       timeline_label TEXT NOT NULL,
+      project_url TEXT,
       sort_order INTEGER NOT NULL DEFAULT 0,
       is_published BOOLEAN NOT NULL DEFAULT TRUE,
       updated_by TEXT,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE innovation_projects
+      ADD COLUMN IF NOT EXISTS project_url TEXT;
 
     CREATE TABLE IF NOT EXISTS company_roles (
       id TEXT PRIMARY KEY,
@@ -261,6 +337,119 @@ async function ensureSchema(pool: Pool): Promise<void> {
       status TEXT NOT NULL DEFAULT 'unread',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS site_pages (
+      id TEXT PRIMARY KEY,
+      slug TEXT UNIQUE NOT NULL,
+      title TEXT NOT NULL,
+      subtitle TEXT NOT NULL DEFAULT '',
+      hero_heading TEXT NOT NULL DEFAULT '',
+      hero_description TEXT NOT NULL DEFAULT '',
+      layout TEXT NOT NULL DEFAULT 'standard',
+      status TEXT NOT NULL DEFAULT 'published',
+      is_visible BOOLEAN NOT NULL DEFAULT TRUE,
+      is_system BOOLEAN NOT NULL DEFAULT FALSE,
+      published_at TIMESTAMPTZ,
+      scheduled_for TIMESTAMPTZ,
+      seo_title TEXT NOT NULL DEFAULT '',
+      seo_description TEXT NOT NULL DEFAULT '',
+      seo_keywords JSONB NOT NULL DEFAULT '[]'::jsonb,
+      og_image TEXT,
+      canonical_url TEXT,
+      blocks JSONB NOT NULL DEFAULT '[]'::jsonb,
+      draft_blocks JSONB,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      deleted_at TIMESTAMPTZ,
+      updated_by TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS site_sections (
+      id TEXT PRIMARY KEY,
+      page_slug TEXT NOT NULL DEFAULT '/',
+      section_key TEXT NOT NULL,
+      section_type TEXT NOT NULL DEFAULT 'builtin',
+      title TEXT NOT NULL,
+      content JSONB NOT NULL DEFAULT '{}'::jsonb,
+      draft_content JSONB,
+      status TEXT NOT NULL DEFAULT 'published',
+      scheduled_for TIMESTAMPTZ,
+      is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      deleted_at TIMESTAMPTZ,
+      updated_by TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (page_slug, section_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS content_revisions (
+      id TEXT PRIMARY KEY,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+      note TEXT NOT NULL DEFAULT '',
+      created_by TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS media_assets (
+      id TEXT PRIMARY KEY,
+      filename TEXT NOT NULL,
+      title TEXT NOT NULL,
+      folder TEXT NOT NULL DEFAULT 'images',
+      mime_type TEXT NOT NULL,
+      file_size INTEGER NOT NULL DEFAULT 0,
+      width INTEGER,
+      height INTEGER,
+      url TEXT NOT NULL,
+      alt_text TEXT NOT NULL DEFAULT '',
+      deleted_at TIMESTAMPTZ,
+      uploaded_by TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS admin_users (
+      id TEXT PRIMARY KEY,
+      email TEXT UNIQUE NOT NULL,
+      full_name TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'editor',
+      permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+      status TEXT NOT NULL DEFAULT 'active',
+      password_hash TEXT NOT NULL,
+      last_login_at TIMESTAMPTZ,
+      created_by TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS site_settings (
+      id TEXT PRIMARY KEY,
+      settings JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_by TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      actor_email TEXT NOT NULL,
+      actor_role TEXT NOT NULL DEFAULT 'admin',
+      action TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT,
+      summary TEXT NOT NULL,
+      details JSONB NOT NULL DEFAULT '{}'::jsonb,
+      ip_address TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS analytics_events (
+      id TEXT PRIMARY KEY,
+      path TEXT NOT NULL,
+      referrer TEXT NOT NULL DEFAULT '',
+      user_agent_type TEXT NOT NULL DEFAULT 'desktop',
+      session_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
 
     // Seed initial divisions & projects strictly once on a brand-new database
@@ -285,11 +474,175 @@ async function ensureSchema(pool: Pool): Promise<void> {
       );
     }
 
+    // Seed realistic company example roles once without overwriting custom admin edits
+    const rolesV2Flag = await migrationPool.query(
+      `SELECT value FROM cms_meta WHERE key = 'roles_seeded_v2'`
+    );
+    if (rolesV2Flag.rowCount === 0) {
+      const primaryCeo = COMPANY_CONFIG.roles[0];
+      if (primaryCeo) {
+        await migrationPool.query(
+          `
+          UPDATE company_roles
+          SET name = $1,
+              role_title = $2,
+              department = $3,
+              responsibilities = $4,
+              photo_url = $5,
+              accent_hex = $6,
+              updated_by = 'system-example-roles-seed',
+              updated_at = NOW()
+          WHERE id = $7
+            AND name = 'Founder & Managing Visionary'
+            AND photo_url IS NULL
+          `,
+          [
+            primaryCeo.name,
+            primaryCeo.roleTitle,
+            primaryCeo.department,
+            primaryCeo.responsibilities,
+            primaryCeo.photoUrl,
+            primaryCeo.accentHex,
+            primaryCeo.id,
+          ]
+        );
+      }
+      await seedRolesInternal(migrationPool, "system-example-roles-seed", false);
+      await migrationPool.query(
+        `INSERT INTO cms_meta (key, value) VALUES ('roles_seeded_v2', 'true') ON CONFLICT (key) DO NOTHING`
+      );
+    }
+
+    // Seed Super Admin CMS tables (pages, sections, media, settings, super admin user) once
+    const superCmsFlag = await migrationPool.query(
+      `SELECT value FROM cms_meta WHERE key = 'super_cms_seeded_v1'`
+    );
+    if (superCmsFlag.rowCount === 0) {
+      await seedSuperCmsInternal(migrationPool);
+      await migrationPool.query(
+        `INSERT INTO cms_meta (key, value) VALUES ('super_cms_seeded_v1', 'true') ON CONFLICT (key) DO NOTHING`
+      );
+    }
+
     globalThis.__navistaraSchemaVersion = SCHEMA_VERSION;
   } finally {
     if (useSeparateDirect) {
       await migrationPool.end().catch(() => {});
     }
+  }
+}
+
+async function seedSuperCmsInternal(pool: Pool): Promise<void> {
+  const settings = getDefaultSiteSettings();
+  await pool.query(
+    `
+    INSERT INTO site_settings (id, settings, updated_by, updated_at)
+    VALUES ('global', $1::jsonb, 'system-seed', NOW())
+    ON CONFLICT (id) DO NOTHING
+    `,
+    [JSON.stringify(settings)]
+  );
+
+  for (const page of getDefaultPages()) {
+    await pool.query(
+      `
+      INSERT INTO site_pages (
+        id, slug, title, subtitle, hero_heading, hero_description, layout, status,
+        is_visible, is_system, published_at, scheduled_for, seo_title, seo_description,
+        seo_keywords, og_image, canonical_url, blocks, draft_blocks, sort_order,
+        deleted_at, updated_by, updated_at
+      )
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW(),NULL,$11,$12,$13::jsonb,$14,$15,$16::jsonb,NULL,$17,NULL,'system-seed',NOW())
+      ON CONFLICT (id) DO NOTHING
+      `,
+      [
+        page.id,
+        page.slug,
+        page.title,
+        page.subtitle,
+        page.heroHeading,
+        page.heroDescription,
+        page.layout,
+        page.status,
+        page.isVisible,
+        page.isSystem,
+        page.seoTitle,
+        page.seoDescription,
+        JSON.stringify(page.seoKeywords),
+        page.ogImage,
+        page.canonicalUrl,
+        JSON.stringify(page.blocks),
+        page.sortOrder,
+      ]
+    );
+  }
+
+  for (const sec of getDefaultSections()) {
+    await pool.query(
+      `
+      INSERT INTO site_sections (
+        id, page_slug, section_key, section_type, title, content, draft_content,
+        status, scheduled_for, is_enabled, sort_order, deleted_at, updated_by, updated_at
+      )
+      VALUES ($1,$2,$3,$4,$5,$6::jsonb,NULL,$7,NULL,$8,$9,NULL,'system-seed',NOW())
+      ON CONFLICT (id) DO NOTHING
+      `,
+      [
+        sec.id,
+        sec.pageSlug,
+        sec.sectionKey,
+        sec.sectionType,
+        sec.title,
+        JSON.stringify(sec.content),
+        sec.status,
+        sec.isEnabled,
+        sec.sortOrder,
+      ]
+    );
+  }
+
+  for (const asset of getDefaultMediaAssets()) {
+    await pool.query(
+      `
+      INSERT INTO media_assets (
+        id, filename, title, folder, mime_type, file_size, width, height, url, alt_text, uploaded_by, created_at
+      )
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'system-seed',NOW())
+      ON CONFLICT (id) DO NOTHING
+      `,
+      [
+        asset.id,
+        asset.filename,
+        asset.title,
+        asset.folder,
+        asset.mimeType,
+        asset.fileSize,
+        asset.width,
+        asset.height,
+        asset.url,
+        asset.altText,
+      ]
+    );
+  }
+
+  const rootAdminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  if (rootAdminEmail) {
+    await pool.query(
+      `
+      INSERT INTO admin_users (
+        id, email, full_name, role, permissions, status, password_hash, created_by, created_at, updated_at
+      )
+      VALUES ($1,$2,$3,'super_admin',$4::jsonb,'active',$5,'system-bootstrap',NOW(),NOW())
+      ON CONFLICT (email) DO NOTHING
+      `,
+      [
+        "user-super-admin",
+        rootAdminEmail,
+        "Super Administrator",
+        JSON.stringify(ROLE_DEFAULT_PERMISSIONS.super_admin),
+        process.env.ADMIN_PASSWORD_HASH?.trim() || "env-managed",
+      ]
+    );
   }
 }
 
@@ -396,9 +749,9 @@ async function seedDefaultsInternal(
       `
       INSERT INTO innovation_projects (
         id, title, subtitle, status, division, summary, objectives,
-        timeline_label, sort_order, is_published, updated_by, updated_at
+        timeline_label, project_url, sort_order, is_published, updated_by, updated_at
       )
-      VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,TRUE,$10,NOW())
+      VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,TRUE,$11,NOW())
       ON CONFLICT (id) DO ${
         overwrite
           ? `UPDATE SET
@@ -409,6 +762,7 @@ async function seedDefaultsInternal(
               summary = EXCLUDED.summary,
               objectives = EXCLUDED.objectives,
               timeline_label = EXCLUDED.timeline_label,
+              project_url = EXCLUDED.project_url,
               sort_order = EXCLUDED.sort_order,
               is_published = TRUE,
               updated_by = EXCLUDED.updated_by,
@@ -425,6 +779,7 @@ async function seedDefaultsInternal(
         p.summary,
         JSON.stringify(p.objectives),
         p.timelineLabel,
+        (p as InnovationProject).projectUrl ?? null,
         i + 1,
         actorEmail,
       ]
@@ -470,6 +825,7 @@ function mapProjectRow(row: Record<string, unknown>): ManagedProject {
       ? (row.objectives as string[])
       : [],
     timelineLabel: String(row.timeline_label),
+    projectUrl: row.project_url ? String(row.project_url) : null,
     sortOrder: Number(row.sort_order ?? 0),
     isPublished: Boolean(row.is_published),
     updatedBy: row.updated_by ? String(row.updated_by) : null,
@@ -506,6 +862,7 @@ export function getDefaultCards(): CardsPayload {
     })),
     projects: COMPANY_CONFIG.projects.items.map((p, idx) => ({
       ...p,
+      projectUrl: (p as InnovationProject).projectUrl ?? null,
       sortOrder: idx + 1,
       isPublished: true,
     })),
@@ -621,10 +978,12 @@ export async function getAdminCards(): Promise<CardsPayload> {
 export async function resetCardsToDefaults(actorEmail: string): Promise<void> {
   if (!isDatabaseConfigured()) {
     const defaults = getDefaultCards();
+    const existing = readLocalStore();
     writeLocalStore({
       divisions: defaults.divisions,
       projects: defaults.projects,
       roles: defaults.roles,
+      inquiries: existing.inquiries ?? [],
     });
     return;
   }
@@ -632,6 +991,33 @@ export async function resetCardsToDefaults(actorEmail: string): Promise<void> {
   const pool = getPool();
   await ensureSchema(pool);
   await seedDefaultsInternal(pool, actorEmail, true);
+  await seedRolesInternal(pool, actorEmail, true);
+}
+
+export async function seedExampleRoles(actorEmail: string): Promise<void> {
+  if (!isDatabaseConfigured()) {
+    const store = readLocalStore();
+    const defaults = getDefaultCards().roles;
+    const existingIds = new Set(store.roles.map((r) => r.id));
+    const missing = defaults
+      .filter((r) => !existingIds.has(r.id))
+      .map((r) => ({
+        ...r,
+        updatedBy: actorEmail,
+        updatedAt: new Date().toISOString(),
+      }));
+    if (missing.length > 0) {
+      writeLocalStore({
+        ...store,
+        roles: [...store.roles, ...missing],
+      });
+    }
+    return;
+  }
+
+  const pool = getPool();
+  await ensureSchema(pool);
+  await seedRolesInternal(pool, actorEmail, false);
 }
 
 export async function upsertDivision(
@@ -748,9 +1134,9 @@ export async function upsertProject(
     `
     INSERT INTO innovation_projects (
       id, title, subtitle, status, division, summary, objectives,
-      timeline_label, sort_order, is_published, updated_by, updated_at
+      timeline_label, project_url, sort_order, is_published, updated_by, updated_at
     )
-    VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,NOW())
+    VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,NOW())
     ON CONFLICT (id) DO UPDATE SET
       title = EXCLUDED.title,
       subtitle = EXCLUDED.subtitle,
@@ -759,6 +1145,7 @@ export async function upsertProject(
       summary = EXCLUDED.summary,
       objectives = EXCLUDED.objectives,
       timeline_label = EXCLUDED.timeline_label,
+      project_url = EXCLUDED.project_url,
       sort_order = EXCLUDED.sort_order,
       is_published = EXCLUDED.is_published,
       updated_by = EXCLUDED.updated_by,
@@ -774,6 +1161,7 @@ export async function upsertProject(
       input.summary,
       JSON.stringify(input.objectives),
       input.timelineLabel,
+      input.projectUrl ?? null,
       input.sortOrder,
       input.isPublished,
       actorEmail,

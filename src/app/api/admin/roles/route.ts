@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { getAdminSession } from "@/lib/admin-auth";
+import { getRequestIp, requireAdminAccess } from "@/lib/admin-auth";
 import { upsertRole, type ManagedRole } from "@/lib/db";
+import { writeAuditLog } from "@/lib/cms-store";
 import type { RoleCategory } from "@/config/company";
 
 const ALLOWED_CATEGORIES = new Set<RoleCategory>(["founder_ceo", "employee"]);
@@ -50,13 +51,12 @@ function sanitizePhotoUrl(raw: unknown): { value: string | null; error?: string 
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getAdminSession();
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, message: "Unauthorized." },
-      { status: 401 }
-    );
-  }
+  const auth = await requireAdminAccess(request, {
+    permission: "manage_content",
+    mutating: true,
+  });
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
 
   let body: Partial<ManagedRole>;
   try {
@@ -127,6 +127,15 @@ export async function POST(request: NextRequest) {
       },
       session.email
     );
+    await writeAuditLog({
+      actorEmail: session.email,
+      actorRole: session.role,
+      action: "role.upsert",
+      entityType: "role",
+      entityId: saved.id,
+      summary: `Saved company role "${saved.name}" (${saved.roleTitle})`,
+      ipAddress: getRequestIp(request),
+    });
     revalidatePath("/");
     revalidatePath("/roles");
     return NextResponse.json({ ok: true, role: saved });

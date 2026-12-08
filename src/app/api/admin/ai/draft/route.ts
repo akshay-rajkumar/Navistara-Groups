@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAdminSession } from "@/lib/admin-auth";
+import { requireAdminAccess } from "@/lib/admin-auth";
 import {
   draftAdminCopy,
   listAiGatewayModels,
@@ -10,13 +10,11 @@ import { isAiGatewayConfigured } from "@/lib/neon";
 const ALLOWED_KINDS = new Set<DraftTargetKind>(["role", "division", "project"]);
 
 export async function POST(request: NextRequest) {
-  const session = await getAdminSession();
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, message: "Unauthorized." },
-      { status: 401 }
-    );
-  }
+  const auth = await requireAdminAccess(request, {
+    permission: "manage_content",
+    mutating: true,
+  });
+  if (!auth.ok) return auth.response;
 
   if (!isAiGatewayConfigured()) {
     return NextResponse.json(

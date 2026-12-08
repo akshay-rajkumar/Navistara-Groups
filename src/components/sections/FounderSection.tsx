@@ -4,12 +4,27 @@ import React from "react";
 import Image from "next/image";
 import { Quote } from "lucide-react";
 import { COMPANY_CONFIG } from "@/config/company";
+import type { SectionContent } from "@/lib/cms-types";
 import { TextReveal } from "@/components/ui/TextReveal";
 import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
 
-export function FounderSection() {
-  const { heading, message, founderName, designation, portraitPath } =
-    COMPANY_CONFIG.founder;
+export function FounderSection({
+  sectionContent,
+}: {
+  sectionContent?: SectionContent;
+}) {
+  const badgeText = sectionContent?.badgeText || "Leadership Note";
+  const heading = sectionContent?.heading || COMPANY_CONFIG.founder.heading;
+  const founderName =
+    sectionContent?.founder?.founderName || COMPANY_CONFIG.founder.founderName;
+  const designation =
+    sectionContent?.founder?.designation || COMPANY_CONFIG.founder.designation;
+  const portraitPath =
+    sectionContent?.founder?.portraitPath !== undefined
+      ? sectionContent.founder.portraitPath
+      : COMPANY_CONFIG.founder.portraitPath;
+  const message =
+    sectionContent?.founder?.message || COMPANY_CONFIG.founder.message;
 
   return (
     <section
@@ -23,12 +38,22 @@ export function FounderSection() {
           <div className="lg:col-span-5">
             <div className="gradient-border-card relative aspect-[4/5] w-full max-w-md mx-auto overflow-hidden p-8 flex flex-col items-center justify-center text-center">
               {portraitPath ? (
-                <Image
-                  src={portraitPath}
-                  alt={founderName}
-                  fill
-                  className="object-cover"
-                />
+                portraitPath.startsWith("data:") ||
+                portraitPath.startsWith("http") ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={portraitPath}
+                    alt={founderName}
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                ) : (
+                  <Image
+                    src={portraitPath}
+                    alt={founderName}
+                    fill
+                    className="object-cover"
+                  />
+                )
               ) : (
                 <>
                   <div
@@ -50,7 +75,7 @@ export function FounderSection() {
           {/* Editorial Founder Statement */}
           <div className="lg:col-span-7">
             <span className="inline-flex items-center gap-2 rounded-full border border-gold/35 bg-gold/10 px-4 py-1 text-xs font-medium uppercase tracking-[0.22em] text-gold">
-              Leadership Note
+              {badgeText}
             </span>
 
             <TextReveal

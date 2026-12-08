@@ -176,3 +176,87 @@
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* Admin Console Light Theme Overrides (isolated from public 3D website) */
+.admin-light-theme {
+  --bg-space: #f4f6fb;
+  --bg-midnight: #ffffff;
+  --text-pure: #0f172a;
+  --text-platinum: #475569;
+  --space-rgb: 244 246 251;
+  --midnight-rgb: 255 255 255;
+  background-color: #f4f6fb;
+  color: #0f172a;
+}
+
+.admin-light-theme .glass-panel {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.08);
+}
+
+.admin-light-theme .glass-panel-gold {
+  background: linear-gradient(135deg, rgba(255, 251, 235, 0.98), rgba(255, 255, 255, 0.98));
+  border-color: rgba(180, 132, 18, 0.3);
+  box-shadow: 0 14px 36px -14px rgba(15, 23, 42, 0.14);
+}
+
+.admin-light-theme .gradient-border-card {
+  background: #ffffff;
+  box-shadow: 0 6px 22px -10px rgba(15, 23, 42, 0.1);
+}
+
+.admin-light-theme .text-pure {
+  color: #0f172a !important;
+}
+
+.admin-light-theme .text-platinum,
+.admin-light-theme .text-platinum\/90,
+.admin-light-theme .text-platinum\/85,
+.admin-light-theme .text-platinum\/80,
+.admin-light-theme .text-platinum\/75,
+.admin-light-theme .text-platinum\/70,
+.admin-light-theme .text-platinum\/65,
+.admin-light-theme .text-platinum\/60,
+.admin-light-theme .text-platinum\/50 {
+  color: #475569 !important;
+}
+
+.admin-light-theme .text-gold,
+.admin-light-theme .text-gold\/85,
+.admin-light-theme .text-gold\/90 {
+  color: #9a6b05 !important;
+}
+
+.admin-light-theme .text-emerald-300,
+.admin-light-theme .text-emerald-200 {
+  color: #047857 !important;
+}
+
+.admin-light-theme .text-red-300,
+.admin-light-theme .text-red-200 {
+  color: #b91c1c !important;
+}
+
+.admin-light-theme input,
+.admin-light-theme textarea,
+.admin-light-theme select {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.2) !important;
+}
+
+.admin-light-theme .bg-space\/85,
+.admin-light-theme .bg-space\/75,
+.admin-light-theme .bg-space\/60,
+.admin-light-theme .bg-midnight\/70,
+.admin-light-theme .bg-midnight\/60,
+.admin-light-theme .bg-midnight\/40 {
+  background-color: #f8fafc !important;
+}
+
+.admin-light-theme .border-platinum\/15,
+.admin-light-theme .border-platinum\/20,
+.admin-light-theme .border-pure\/10 {
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}

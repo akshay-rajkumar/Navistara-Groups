@@ -9,6 +9,7 @@ import type {
   ManagedRole,
 } from "@/lib/db";
 import type { SealedPublicQueries } from "@/lib/realtime";
+import type { SiteSection } from "@/lib/cms-types";
 import { PageExperience } from "@/components/layout/PageExperience";
 import { RolesSection } from "@/components/sections/RolesSection";
 
@@ -83,6 +84,8 @@ interface LiveHomeExperienceProps {
   initialDivisions: ManagedDivision[];
   initialProjects: ManagedProject[];
   initialRoles: ManagedRole[];
+  initialSections?: SiteSection[];
+  isAdminPreview?: boolean;
   sealedQueries: SealedPublicQueries | null;
 }
 
@@ -90,11 +93,15 @@ function SubscribedHomeExperience({
   initialDivisions,
   initialProjects,
   initialRoles,
+  initialSections,
+  isAdminPreview,
   sealedQueries,
 }: {
   initialDivisions: ManagedDivision[];
   initialProjects: ManagedProject[];
   initialRoles: ManagedRole[];
+  initialSections?: SiteSection[];
+  isAdminPreview?: boolean;
   sealedQueries: SealedPublicQueries;
 }) {
   const [queries] = useState(sealedQueries);
@@ -134,6 +141,8 @@ function SubscribedHomeExperience({
       initialDivisions={[...(divisions ?? initialDivisions)]}
       initialProjects={[...(projects ?? initialProjects)]}
       initialRoles={[...(roles ?? initialRoles)]}
+      initialSections={initialSections}
+      isAdminPreview={isAdminPreview}
       realtimeStatus={rolesStatus}
     />
   );
@@ -143,6 +152,8 @@ export function LiveHomeExperience({
   initialDivisions,
   initialProjects,
   initialRoles,
+  initialSections,
+  isAdminPreview,
   sealedQueries,
 }: LiveHomeExperienceProps) {
   const hasRealtimeUrl = Boolean(
@@ -155,6 +166,8 @@ export function LiveHomeExperience({
         initialDivisions={initialDivisions}
         initialProjects={initialProjects}
         initialRoles={initialRoles}
+        initialSections={initialSections}
+        isAdminPreview={isAdminPreview}
       />
     );
   }
@@ -165,6 +178,8 @@ export function LiveHomeExperience({
       initialDivisions={initialDivisions}
       initialProjects={initialProjects}
       initialRoles={initialRoles}
+      initialSections={initialSections}
+      isAdminPreview={isAdminPreview}
       sealedQueries={sealedQueries}
     />
   );

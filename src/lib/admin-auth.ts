@@ -1,11 +1,26 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
+import { NextRequest, NextResponse } from "next/server";
+import {
+  ROLE_DEFAULT_PERMISSIONS,
+  type AdminPermission,
+  type AdminRole,
+} from "@/lib/cms-types";
+import {
+  findAdminUserByEmail,
+  recordUserLogin,
+  verifyPasswordHash,
+} from "@/lib/cms-store";
 
 const COOKIE_NAME = "navistara_admin_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 
-interface SessionPayload {
+export interface SessionPayload {
+  userId: string;
   email: string;
+  fullName: string;
+  role: AdminRole;
+  permissions: AdminPermission[];
   exp: number;
 }
 
@@ -49,7 +64,6 @@ export function clearFailedLogins(ip: string) {
 function getSessionSecret(): string {
   const secret = process.env.ADMIN_SESSION_SECRET?.trim();
   if (secret && secret.length >= 16) return secret;
-  // Deterministic fallback derived from password hash if user forgot ADMIN_SESSION_SECRET
   const fallbackSource =
     process.env.ADMIN_PASSWORD_HASH ||
     process.env.ADMIN_PASSWORD ||
@@ -61,7 +75,6 @@ function safeEqualString(a: string, b: string): boolean {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) {
-    // Compare dummy equal-length buffers so timing remains constant
     crypto.timingSafeEqual(bufA, bufA);
     return false;
   }
@@ -75,10 +88,7 @@ export function isAdminAuthConfigured(): boolean {
   return Boolean(email && (hasHash || hasPlain));
 }
 
-export function verifyAdminCredentials(
-  emailInput: string,
-  passwordInput: string
-): boolean {
+function verifyEnvSuperAdmin(emailInput: string, passwordInput: string): boolean {
   const configuredEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   if (!configuredEmail) return false;
 
@@ -89,16 +99,7 @@ export function verifyAdminCredentials(
 
   const hashEnv = process.env.ADMIN_PASSWORD_HASH?.trim();
   if (hashEnv && hashEnv.includes(":")) {
-    const [salt, storedHex] = hashEnv.split(":");
-    if (!salt || !storedHex) return false;
-    try {
-      const derived = crypto.scryptSync(passwordInput, salt, 64);
-      const stored = Buffer.from(storedHex, "hex");
-      if (derived.length !== stored.length) return false;
-      return crypto.timingSafeEqual(derived, stored);
-    } catch {
-      return false;
-    }
+    return verifyPasswordHash(passwordInput, hashEnv);
   }
 
   const plainEnv = process.env.ADMIN_PASSWORD;
@@ -109,9 +110,111 @@ export function verifyAdminCredentials(
   return false;
 }
 
-export function signSessionToken(email: string): string {
+export async function authenticateAdminUser(
+  emailInput: string,
+  passwordInput: string
+): Promise<
+  | {
+      ok: true;
+      user: {
+        userId: string;
+        email: string;
+        fullName: string;
+        role: AdminRole;
+        permissions: AdminPermission[];
+      };
+    }
+  | { ok: false; reason: string; status: number }
+> {
+  const email = emailInput.trim().toLowerCase();
+
+  // 1. Env Super Admin check (owner fallback always works unless suspended in DB)
+  if (verifyEnvSuperAdmin(email, passwordInput)) {
+    const dbRecord = await findAdminUserByEmail(email);
+    if (dbRecord?.status === "suspended") {
+      return {
+        ok: false,
+        reason: "This administrator account is currently suspended.",
+        status: 403,
+      };
+    }
+    await recordUserLogin(email);
+    return {
+      ok: true,
+      user: {
+        userId: dbRecord?.id || "user-super-admin",
+        email,
+        fullName: dbRecord?.fullName || "Super Administrator",
+        role: "super_admin",
+        permissions: ROLE_DEFAULT_PERMISSIONS.super_admin,
+      },
+    };
+  }
+
+  // 2. Database RBAC users (Admin, Editor, Viewer, additional Super Admins)
+  const dbUser = await findAdminUserByEmail(email);
+  if (!dbUser) {
+    return {
+      ok: false,
+      reason: "Invalid admin email or password.",
+      status: 401,
+    };
+  }
+  if (dbUser.status === "suspended") {
+    return {
+      ok: false,
+      reason: "This account has been suspended by a Super Admin.",
+      status: 403,
+    };
+  }
+  if (!verifyPasswordHash(passwordInput, dbUser.passwordHash)) {
+    return {
+      ok: false,
+      reason: "Invalid admin email or password.",
+      status: 401,
+    };
+  }
+
+  await recordUserLogin(email);
+  return {
+    ok: true,
+    user: {
+      userId: dbUser.id,
+      email: dbUser.email,
+      fullName: dbUser.fullName,
+      role: dbUser.role,
+      permissions:
+        dbUser.role === "super_admin"
+          ? ROLE_DEFAULT_PERMISSIONS.super_admin
+          : dbUser.permissions,
+    },
+  };
+}
+
+export function verifyAdminCredentials(
+  emailInput: string,
+  passwordInput: string
+): boolean {
+  return verifyEnvSuperAdmin(emailInput, passwordInput);
+}
+
+export function signSessionToken(user: {
+  userId?: string;
+  email: string;
+  fullName?: string;
+  role?: AdminRole;
+  permissions?: AdminPermission[];
+}): string {
+  const role: AdminRole = user.role || "super_admin";
   const payload: SessionPayload = {
-    email: email.trim().toLowerCase(),
+    userId: user.userId || "user-super-admin",
+    email: user.email.trim().toLowerCase(),
+    fullName: user.fullName || "Administrator",
+    role,
+    permissions:
+      role === "super_admin"
+        ? ROLE_DEFAULT_PERMISSIONS.super_admin
+        : user.permissions ?? ROLE_DEFAULT_PERMISSIONS[role],
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString(
@@ -139,7 +242,7 @@ export function verifySessionToken(token: string): SessionPayload | null {
   try {
     const parsed = JSON.parse(
       Buffer.from(encoded, "base64url").toString("utf8")
-    ) as SessionPayload;
+    ) as Partial<SessionPayload>;
     if (
       !parsed.email ||
       typeof parsed.exp !== "number" ||
@@ -147,11 +250,20 @@ export function verifySessionToken(token: string): SessionPayload | null {
     ) {
       return null;
     }
-    const configuredEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-    if (!configuredEmail || !safeEqualString(parsed.email, configuredEmail)) {
-      return null;
-    }
-    return parsed;
+    const role: AdminRole = parsed.role || "super_admin";
+    return {
+      userId: parsed.userId || "user-super-admin",
+      email: parsed.email.trim().toLowerCase(),
+      fullName: parsed.fullName || "Administrator",
+      role,
+      permissions:
+        role === "super_admin"
+          ? ROLE_DEFAULT_PERMISSIONS.super_admin
+          : Array.isArray(parsed.permissions)
+          ? parsed.permissions
+          : ROLE_DEFAULT_PERMISSIONS[role],
+      exp: parsed.exp,
+    };
   } catch {
     return null;
   }
@@ -161,7 +273,121 @@ export async function getAdminSession(): Promise<SessionPayload | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(COOKIE_NAME)?.value;
   if (!token) return null;
-  return verifySessionToken(token);
+  const parsed = verifySessionToken(token);
+  if (!parsed) return null;
+
+  // Enforce live status and role updates from DB when user record exists
+  const dbUser = await findAdminUserByEmail(parsed.email);
+  if (dbUser) {
+    if (dbUser.status === "suspended") return null;
+    return {
+      ...parsed,
+      userId: dbUser.id,
+      fullName: dbUser.fullName,
+      role: dbUser.role,
+      permissions:
+        dbUser.role === "super_admin"
+          ? ROLE_DEFAULT_PERMISSIONS.super_admin
+          : dbUser.permissions,
+    };
+  }
+
+  // Fallback for env-configured root admin prior to DB seeding
+  const configuredEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  if (configuredEmail && safeEqualString(parsed.email, configuredEmail)) {
+    return parsed;
+  }
+  return null;
+}
+
+export function hasPermission(
+  session: SessionPayload,
+  permission: AdminPermission
+): boolean {
+  if (session.role === "super_admin") return true;
+  if (session.role === "viewer") return permission === "view_analytics";
+  return session.permissions.includes(permission);
+}
+
+export function checkSameOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return true; // non-CORS same-origin or server calls without Origin
+  const host =
+    request.headers.get("x-forwarded-host") || request.headers.get("host");
+  if (!host) return true;
+  try {
+    const parsed = new URL(origin);
+    return parsed.host === host;
+  } catch {
+    return false;
+  }
+}
+
+export function getRequestIp(request: NextRequest): string {
+  return (
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "unknown"
+  );
+}
+
+export async function requireAdminAccess(
+  request: NextRequest,
+  options: {
+    permission?: AdminPermission;
+    superAdminOnly?: boolean;
+    mutating?: boolean;
+  } = {}
+): Promise<
+  { ok: true; session: SessionPayload } | { ok: false; response: NextResponse }
+> {
+  if (options.mutating && !checkSameOrigin(request)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { ok: false, message: "Invalid request origin (CSRF check failed)." },
+        { status: 403 }
+      ),
+    };
+  }
+
+  const session = await getAdminSession();
+  if (!session) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { ok: false, message: "Unauthorized. Please sign in." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  if (options.superAdminOnly && session.role !== "super_admin") {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          ok: false,
+          message: "Super Admin privileges are required for this action.",
+        },
+        { status: 403 }
+      ),
+    };
+  }
+
+  if (options.permission && !hasPermission(session, options.permission)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          ok: false,
+          message: `Insufficient permissions (${options.permission} required).`,
+        },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { ok: true, session };
 }
 
 export function getSessionCookieConfig(token: string) {
