@@ -7,6 +7,7 @@ import {
   FileText,
   Film,
   FolderOpen,
+  Pencil,
   Search,
   Trash2,
   Upload,
@@ -16,9 +17,11 @@ import type { MediaAsset, MediaFolder } from "@/lib/cms-types";
 import {
   canAccess,
   ConfirmDialog,
+  isEditableRasterMime,
   optimizeAndEncodeFile,
   type ActiveAdminSessionUser,
 } from "@/components/admin/AdminShared";
+import { ImageEditorModal } from "@/components/admin/ImageEditorModal";
 
 const FOLDERS: Array<{ id: "all" | MediaFolder; label: string }> = [
   { id: "all", label: "All Media" },
@@ -48,6 +51,10 @@ export function MediaLibraryTab({
   const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(null);
   const [replacingAsset, setReplacingAsset] = useState<MediaAsset | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<MediaAsset | null>(null);
+  const [editorState, setEditorState] = useState<{
+    file?: File | null;
+    asset?: MediaAsset | null;
+  } | null>(null);
 
   const canManage = canAccess(currentUser, "manage_media");
   const pageSize = 12;
@@ -83,6 +90,12 @@ export function MediaLibraryTab({
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (isEditableRasterMime(file.type)) {
+      setEditorState({ file, asset: replaceTarget ?? null });
+      setReplacingAsset(null);
+      e.target.value = "";
+      return;
+    }
     setUploading(true);
     try {
       const encoded = await optimizeAndEncodeFile(file);
@@ -279,6 +292,17 @@ export function MediaLibraryTab({
 
                   {canManage && (
                     <div className="flex items-center gap-1.5">
+                      {isEditableRasterMime(asset.mimeType) && (
+                        <button
+                          type="button"
+                          title="Edit image in studio"
+                          onClick={() => setEditorState({ asset })}
+                          className="inline-flex items-center gap-1 rounded-full border border-gold/40 bg-gold/10 px-2.5 py-1 text-[11px] text-gold hover:bg-gold hover:text-space transition"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          <span>Edit</span>
+                        </button>
+                      )}
                       <label className="cursor-pointer rounded-full border border-electric/40 bg-electric/10 px-2.5 py-1 text-[11px] text-[#9bc0ff] hover:bg-electric hover:text-pure">
                         <span>{replacingAsset?.id === asset.id ? "..." : "Replace"}</span>
                         <input
@@ -392,6 +416,20 @@ export function MediaLibraryTab({
         danger
         onCancel={() => setConfirmDelete(null)}
         onConfirm={() => confirmDelete && handleSoftDelete(confirmDelete)}
+      />
+
+      <ImageEditorModal
+        open={Boolean(editorState)}
+        sourceFile={editorState?.file ?? null}
+        sourceAsset={editorState?.asset ?? null}
+        defaultFolder={editorState?.asset?.folder || uploadFolder}
+        sectionContext={{ kind: "media", title: editorState?.asset?.title || "Media Asset" }}
+        onClose={() => setEditorState(null)}
+        onApply={async () => {
+          setEditorState(null);
+          await load();
+        }}
+        onToast={onToast}
       />
     </div>
   );

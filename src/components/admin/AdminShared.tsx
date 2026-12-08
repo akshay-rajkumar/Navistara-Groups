@@ -7,6 +7,7 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
+  Pencil,
   Search,
   Upload,
   X,
@@ -18,6 +19,15 @@ import {
   type MediaAsset,
   type MediaFolder,
 } from "@/lib/cms-types";
+import {
+  ImageEditorModal,
+  type EditorSectionContext,
+} from "@/components/admin/ImageEditorModal";
+
+export function isEditableRasterMime(mime: string): boolean {
+  const m = mime.toLowerCase();
+  return m.startsWith("image/") && m !== "image/svg+xml" && m !== "image/gif";
+}
 
 export interface ActiveAdminSessionUser {
   userId: string;
@@ -187,18 +197,24 @@ export function MediaPickerModal({
   onSelect,
   acceptFilter = "all",
   defaultFolder = "images",
+  sectionContext,
 }: {
   open: boolean;
   onClose: () => void;
   onSelect: (asset: MediaAsset) => void;
   acceptFilter?: "all" | "image" | "video" | "document";
   defaultFolder?: MediaFolder;
+  sectionContext?: EditorSectionContext;
 }) {
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [editorTarget, setEditorTarget] = useState<{
+    file?: File | null;
+    asset?: MediaAsset | null;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -235,6 +251,11 @@ export function MediaPickerModal({
   const handleQuickUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (isEditableRasterMime(file.type)) {
+      setEditorTarget({ file });
+      e.target.value = "";
+      return;
+    }
     setUploading(true);
     setErr(null);
     try {
@@ -333,46 +354,81 @@ export function MediaPickerModal({
             </p>
           ) : (
             filtered.map((asset) => (
-              <button
+              <div
                 key={asset.id}
-                type="button"
-                onClick={() => {
-                  onSelect(asset);
-                  onClose();
-                }}
-                className="group flex flex-col overflow-hidden rounded-xl border border-pure/10 bg-midnight/50 text-left transition hover:border-gold"
+                className="group relative flex flex-col overflow-hidden rounded-xl border border-pure/10 bg-midnight/50 text-left transition hover:border-gold"
               >
-                <div className="relative aspect-[4/3] w-full overflow-hidden bg-space flex items-center justify-center">
-                  {asset.mimeType.startsWith("image/") ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={asset.url}
-                      alt={asset.altText || asset.title}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : asset.mimeType.startsWith("video/") ? (
-                    <Film className="h-8 w-8 text-electric" />
-                  ) : (
-                    <FileText className="h-8 w-8 text-gold" />
-                  )}
-                  <span className="absolute right-2 top-2 rounded-full bg-gold/90 p-1 text-space opacity-0 transition group-hover:opacity-100">
-                    <Check className="h-3 w-3" />
-                  </span>
-                </div>
-                <div className="p-2.5">
-                  <div className="flex items-center gap-1 text-[10px] font-mono uppercase text-gold">
-                    <ImageIcon className="h-2.5 w-2.5" />
-                    <span>{asset.folder}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelect(asset);
+                    onClose();
+                  }}
+                  className="text-left flex-1 flex flex-col"
+                >
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-space flex items-center justify-center">
+                    {asset.mimeType.startsWith("image/") ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={asset.url}
+                        alt={asset.altText || asset.title}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : asset.mimeType.startsWith("video/") ? (
+                      <Film className="h-8 w-8 text-electric" />
+                    ) : (
+                      <FileText className="h-8 w-8 text-gold" />
+                    )}
+                    <span className="absolute right-2 top-2 rounded-full bg-gold/90 p-1 text-space opacity-0 transition group-hover:opacity-100">
+                      <Check className="h-3 w-3" />
+                    </span>
                   </div>
-                  <p className="mt-0.5 truncate text-xs font-semibold text-pure">
-                    {asset.title}
-                  </p>
-                </div>
-              </button>
+                  <div className="p-2.5">
+                    <div className="flex items-center gap-1 text-[10px] font-mono uppercase text-gold">
+                      <ImageIcon className="h-2.5 w-2.5" />
+                      <span>{asset.folder}</span>
+                    </div>
+                    <p className="mt-0.5 truncate text-xs font-semibold text-pure">
+                      {asset.title}
+                    </p>
+                  </div>
+                </button>
+                {isEditableRasterMime(asset.mimeType) && (
+                  <button
+                    type="button"
+                    title="Edit image in studio"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditorTarget({ asset });
+                    }}
+                    className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border border-pure/25 bg-space/85 px-2 py-0.5 text-[10px] font-medium text-pure opacity-0 transition group-hover:opacity-100 hover:border-electric"
+                  >
+                    <Pencil className="h-2.5 w-2.5" />
+                    <span>Edit</span>
+                  </button>
+                )}
+              </div>
             ))
           )}
         </div>
       </div>
+
+      <ImageEditorModal
+        open={Boolean(editorTarget)}
+        sourceFile={editorTarget?.file ?? null}
+        sourceAsset={editorTarget?.asset ?? null}
+        defaultFolder={defaultFolder}
+        sectionContext={sectionContext}
+        onClose={() => setEditorTarget(null)}
+        onApply={({ asset }) => {
+          setEditorTarget(null);
+          onSelect(asset);
+          onClose();
+        }}
+        onToast={(t) => {
+          if (t.type === "err") setErr(t.text);
+        }}
+      />
     </div>
   );
 }

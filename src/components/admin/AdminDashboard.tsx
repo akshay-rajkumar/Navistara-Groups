@@ -64,6 +64,7 @@ import {
   ConfirmDialog,
   MediaPickerModal,
 } from "@/components/admin/AdminShared";
+import { ImageEditorModal } from "@/components/admin/ImageEditorModal";
 import { OverviewAnalyticsTab } from "@/components/admin/OverviewAnalyticsTab";
 import { SectionsCmsTab } from "@/components/admin/SectionsCmsTab";
 import { PagesTab } from "@/components/admin/PagesTab";
@@ -172,34 +173,6 @@ function emptyRole(nextSort: number): ManagedRole {
   };
 }
 
-async function compressPortraitFile(file: File): Promise<string> {
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error("Could not read selected image."));
-      el.src = objectUrl;
-    });
-    const maxW = 640;
-    const maxH = 800;
-    const scale = Math.min(1, maxW / img.width, maxH / img.height);
-    const width = Math.max(1, Math.round(img.width * scale));
-    const height = Math.max(1, Math.round(img.height * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Canvas context unavailable.");
-    ctx.drawImage(img, 0, 0, width, height);
-    const webp = canvas.toDataURL("image/webp", 0.84);
-    if (webp.startsWith("data:image/webp")) return webp;
-    return canvas.toDataURL("image/jpeg", 0.85);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
 export function AdminDashboard({
   initialSessionEmail,
   initialUser = null,
@@ -227,6 +200,10 @@ export function AdminDashboard({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [lightMode, setLightMode] = useState(false);
   const [roleMediaOpen, setRoleMediaOpen] = useState(false);
+  const [roleEditorTarget, setRoleEditorTarget] = useState<{
+    file?: File | null;
+    url?: string | null;
+  } | null>(null);
   const [confirmState, setConfirmState] = useState<{
     open: boolean;
     title: string;
@@ -283,7 +260,6 @@ export function AdminDashboard({
   );
   const [projectObjectivesText, setProjectObjectivesText] = useState("");
   const [editingRole, setEditingRole] = useState<ManagedRole | null>(null);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Neon AI Gateway state
@@ -780,26 +756,12 @@ export function AdminDashboard({
     }
   };
 
-  const handleRolePhotoUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  const handleRolePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !editingRole) return;
-    setUploadingPhoto(true);
     setToast(null);
-    try {
-      const dataUrl = await compressPortraitFile(file);
-      setEditingRole((prev) => (prev ? { ...prev, photoUrl: dataUrl } : prev));
-    } catch (err) {
-      setToast({
-        type: "err",
-        text:
-          err instanceof Error ? err.message : "Failed to process portrait image.",
-      });
-    } finally {
-      setUploadingPhoto(false);
-      e.target.value = "";
-    }
+    setRoleEditorTarget({ file });
+    e.target.value = "";
   };
 
   const loadExampleRoles = async () => {
@@ -2424,9 +2386,7 @@ export function AdminDashboard({
                   <div className="flex flex-wrap items-center gap-2">
                     <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-electric/45 bg-electric/15 px-4 py-2 text-xs font-medium text-pure hover:bg-electric transition">
                       <ImagePlus className="h-3.5 w-3.5" />
-                      <span>
-                        {uploadingPhoto ? "Processing..." : "Upload Picture"}
-                      </span>
+                      <span>Upload & Edit Picture</span>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp,image/avif"
@@ -2443,15 +2403,27 @@ export function AdminDashboard({
                       <span>Media Library</span>
                     </button>
                     {editingRole.photoUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingRole({ ...editingRole, photoUrl: null })
-                        }
-                        className="rounded-full border border-red-400/35 px-3 py-1.5 text-xs text-red-200 hover:bg-red-500/15"
-                      >
-                        Remove Photo
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRoleEditorTarget({ url: editingRole.photoUrl })
+                          }
+                          className="inline-flex items-center gap-1 rounded-full border border-electric/40 bg-electric/10 px-3 py-1.5 text-xs text-[#9bc0ff] hover:bg-electric hover:text-pure transition"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          <span>Edit Image</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingRole({ ...editingRole, photoUrl: null })
+                          }
+                          className="rounded-full border border-red-400/35 px-3 py-1.5 text-xs text-red-200 hover:bg-red-500/15"
+                        >
+                          Remove Photo
+                        </button>
+                      </>
                     )}
                   </div>
                   <input
@@ -2651,7 +2623,7 @@ export function AdminDashboard({
               </button>
               <button
                 type="submit"
-                disabled={saving || uploadingPhoto}
+                disabled={saving}
                 className="inline-flex items-center gap-2 rounded-full bg-gold px-6 py-2 text-xs font-bold uppercase tracking-wider text-space disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
@@ -2675,6 +2647,12 @@ export function AdminDashboard({
       <MediaPickerModal
         open={roleMediaOpen}
         acceptFilter="image"
+        defaultFolder="roles"
+        sectionContext={{
+          kind: "role",
+          title: editingRole?.name,
+          subtitle: editingRole?.roleTitle,
+        }}
         onClose={() => setRoleMediaOpen(false)}
         onSelect={(asset) => {
           setEditingRole((prev) =>
@@ -2682,6 +2660,26 @@ export function AdminDashboard({
           );
           setRoleMediaOpen(false);
         }}
+      />
+
+      <ImageEditorModal
+        open={Boolean(roleEditorTarget)}
+        sourceFile={roleEditorTarget?.file ?? null}
+        sourceUrl={roleEditorTarget?.url ?? null}
+        defaultFolder="roles"
+        sectionContext={{
+          kind: "role",
+          title: editingRole?.name,
+          subtitle: editingRole?.roleTitle,
+        }}
+        onClose={() => setRoleEditorTarget(null)}
+        onApply={({ asset }) => {
+          setEditingRole((prev) =>
+            prev ? { ...prev, photoUrl: asset.url } : prev
+          );
+          setRoleEditorTarget(null);
+        }}
+        onToast={setToast}
       />
     </div>
   );
