@@ -29,6 +29,10 @@ import {
   type SiteSection,
   type SiteSettings,
 } from "@/lib/cms-types";
+import type {
+  StoredAnalyticsEventV2,
+  StoredAnalyticsSession,
+} from "@/lib/analytics-types";
 
 export interface ManagedDivision extends BusinessDivision {
   sortOrder: number;
@@ -106,10 +110,12 @@ export interface LocalStoreData {
   settings?: SiteSettings;
   auditLogs?: AuditLogEntry[];
   analyticsEvents?: StoredAnalyticsEvent[];
+  analyticsEventsV2?: StoredAnalyticsEventV2[];
+  analyticsSessions?: StoredAnalyticsSession[];
 }
 
 const LOCAL_STORE_PATH = path.join(process.cwd(), ".data", "cms-store.json");
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 declare global {
   // eslint-disable-next-line no-var
@@ -222,6 +228,12 @@ export function readLocalStore(): LocalStoreData {
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
       analyticsEvents: Array.isArray(parsed.analyticsEvents)
         ? parsed.analyticsEvents
+        : [],
+      analyticsEventsV2: Array.isArray(parsed.analyticsEventsV2)
+        ? parsed.analyticsEventsV2
+        : [],
+      analyticsSessions: Array.isArray(parsed.analyticsSessions)
+        ? parsed.analyticsSessions
         : [],
     };
   } catch {
@@ -450,6 +462,67 @@ async function ensureSchema(pool: Pool): Promise<void> {
       session_hash TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS event_type TEXT NOT NULL DEFAULT 'page_view';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS visitor_id TEXT NOT NULL DEFAULT '';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS session_id TEXT NOT NULL DEFAULT '';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS page_title TEXT NOT NULL DEFAULT '';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS traffic_channel TEXT NOT NULL DEFAULT 'Direct';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS traffic_source TEXT NOT NULL DEFAULT '(direct)';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS utm_source TEXT NOT NULL DEFAULT '';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS utm_medium TEXT NOT NULL DEFAULT '';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS utm_campaign TEXT NOT NULL DEFAULT '';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS browser TEXT NOT NULL DEFAULT 'Unknown';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS os TEXT NOT NULL DEFAULT 'Unknown';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS screen_resolution TEXT NOT NULL DEFAULT '';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS country_code TEXT NOT NULL DEFAULT '';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS country TEXT NOT NULL DEFAULT 'Unknown';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS region TEXT NOT NULL DEFAULT '';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS city TEXT NOT NULL DEFAULT '';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS duration_ms INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS element_label TEXT NOT NULL DEFAULT '';
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS target_url TEXT NOT NULL DEFAULT '';
+
+    CREATE TABLE IF NOT EXISTS analytics_sessions (
+      id TEXT PRIMARY KEY,
+      visitor_id TEXT NOT NULL,
+      is_returning BOOLEAN NOT NULL DEFAULT FALSE,
+      entry_path TEXT NOT NULL DEFAULT '/',
+      current_path TEXT NOT NULL DEFAULT '/',
+      exit_path TEXT NOT NULL DEFAULT '/',
+      page_views INTEGER NOT NULL DEFAULT 1,
+      events_count INTEGER NOT NULL DEFAULT 1,
+      traffic_channel TEXT NOT NULL DEFAULT 'Direct',
+      traffic_source TEXT NOT NULL DEFAULT '(direct)',
+      utm_source TEXT NOT NULL DEFAULT '',
+      utm_medium TEXT NOT NULL DEFAULT '',
+      utm_campaign TEXT NOT NULL DEFAULT '',
+      referrer TEXT NOT NULL DEFAULT '',
+      device_type TEXT NOT NULL DEFAULT 'desktop',
+      browser TEXT NOT NULL DEFAULT 'Unknown',
+      os TEXT NOT NULL DEFAULT 'Unknown',
+      screen_resolution TEXT NOT NULL DEFAULT '',
+      country_code TEXT NOT NULL DEFAULT '',
+      country TEXT NOT NULL DEFAULT 'Unknown',
+      region TEXT NOT NULL DEFAULT '',
+      city TEXT NOT NULL DEFAULT '',
+      latitude DOUBLE PRECISION,
+      longitude DOUBLE PRECISION,
+      started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      ended_at TIMESTAMPTZ,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_analytics_events_created ON analytics_events (created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_analytics_events_session ON analytics_events (session_id);
+    CREATE INDEX IF NOT EXISTS idx_analytics_events_path ON analytics_events (path);
+    CREATE INDEX IF NOT EXISTS idx_analytics_events_type ON analytics_events (event_type);
+    CREATE INDEX IF NOT EXISTS idx_analytics_sessions_last_seen ON analytics_sessions (last_seen_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_analytics_sessions_started ON analytics_sessions (started_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_analytics_sessions_visitor ON analytics_sessions (visitor_id);
   `);
 
     // Seed initial divisions & projects strictly once on a brand-new database

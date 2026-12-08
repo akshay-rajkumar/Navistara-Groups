@@ -150,6 +150,14 @@ export function OverviewAnalyticsTab({
           </span>
           <button
             type="button"
+            onClick={() => onNavigateTab("analytics")}
+            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500 hover:text-space transition"
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            <span>Live Analytics</span>
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigateTab("sections")}
             className="inline-flex items-center gap-1.5 rounded-full bg-electric px-3.5 py-1.5 text-xs font-semibold text-pure hover:bg-[#4e8aff] transition"
           >

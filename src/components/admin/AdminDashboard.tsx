@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   Briefcase,
   CheckCircle2,
   ChevronLeft,
@@ -66,6 +67,7 @@ import {
 } from "@/components/admin/AdminShared";
 import { ImageEditorModal } from "@/components/admin/ImageEditorModal";
 import { OverviewAnalyticsTab } from "@/components/admin/OverviewAnalyticsTab";
+import { WebsiteAnalyticsTab } from "@/components/admin/WebsiteAnalyticsTab";
 import { SectionsCmsTab } from "@/components/admin/SectionsCmsTab";
 import { PagesTab } from "@/components/admin/PagesTab";
 import { MediaLibraryTab } from "@/components/admin/MediaLibraryTab";
@@ -75,6 +77,7 @@ import { SecurityLogsTab } from "@/components/admin/SecurityLogsTab";
 
 export type AdminTabId =
   | "overview"
+  | "analytics"
   | "sections"
   | "pages"
   | "media"
@@ -955,6 +958,7 @@ export function AdminDashboard({
       group: "Control Center",
       items: [
         { id: "overview", label: "Overview & Analytics", icon: LayoutDashboard },
+        { id: "analytics", label: "Website Analytics", icon: BarChart3 },
         { id: "sections", label: "Sections CMS", icon: Layers },
         { id: "pages", label: "Pages & Slugs", icon: FileText },
         { id: "media", label: "Media Library", icon: FolderOpen },
@@ -1071,7 +1075,7 @@ export function AdminDashboard({
     >
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 border-r border-platinum/15 bg-midnight/40 transition-all duration-200 ${
+        className={`hidden lg:flex flex-col shrink-0 border-r border-platinum/15 bg-midnight/40 transition-all duration-200 print:hidden ${
           sidebarCollapsed ? "w-20" : "w-64"
         }`}
       >
@@ -1154,7 +1158,7 @@ export function AdminDashboard({
       <div className="flex-1 min-w-0 flex flex-col">
         <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-5 sm:px-6 md:px-8">
           {/* Top Bar */}
-          <header className="glass-panel rounded-3xl p-4 md:px-6 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <header className="glass-panel rounded-3xl p-4 md:px-6 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between print:hidden">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -1383,6 +1387,8 @@ export function AdminDashboard({
               unreadInquiries={unreadInquiries}
               onNavigateTab={(tab) => setActiveTab(tab as AdminTabId)}
             />
+          ) : activeTab === "analytics" ? (
+            <WebsiteAnalyticsTab />
           ) : activeTab === "sections" ? (
             <SectionsCmsTab currentUser={currentUser} onToast={setToast} />
           ) : activeTab === "pages" ? (

@@ -1411,12 +1411,31 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
   }
 
   if (!isDatabaseConfigured()) {
-    const events = readLocalStore().analyticsEvents ?? [];
-    const sessions = new Set(events.map((e) => e.sessionHash));
-    const views7 = events.filter(
+    const local = readLocalStore();
+    const eventsV2 = (local.analyticsEventsV2 ?? []).filter(
+      (e) => e.eventType === "page_view"
+    );
+    const fallbackLegacy = eventsV2.length > 0 ? [] : local.analyticsEvents ?? [];
+    const combined =
+      eventsV2.length > 0
+        ? eventsV2.map((e) => ({
+            path: e.path,
+            userAgentType: e.userAgentType,
+            visitorKey: e.visitorId || e.sessionHash,
+            createdAt: e.createdAt,
+          }))
+        : fallbackLegacy.map((e) => ({
+            path: e.path,
+            userAgentType: e.userAgentType,
+            visitorKey: e.sessionHash,
+            createdAt: e.createdAt,
+          }));
+
+    const sessions = new Set(combined.map((e) => e.visitorKey));
+    const views7 = combined.filter(
       (e) => now - new Date(e.createdAt).getTime() <= 7 * dayMs
     ).length;
-    const views30 = events.filter(
+    const views30 = combined.filter(
       (e) => now - new Date(e.createdAt).getTime() <= 30 * dayMs
     ).length;
 
@@ -1426,12 +1445,12 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
     const pageCounts = new Map<string, number>();
     const deviceCounts = new Map<string, number>();
 
-    for (const e of events) {
+    for (const e of combined) {
       const d = e.createdAt.slice(0, 10);
       const bucket = dailyMap.get(d);
       if (bucket) {
         bucket.views += 1;
-        bucket.sessions.add(e.sessionHash);
+        bucket.sessions.add(e.visitorKey);
       }
       pageCounts.set(e.path, (pageCounts.get(e.path) ?? 0) + 1);
       deviceCounts.set(
@@ -1441,7 +1460,7 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
     }
 
     return {
-      totalViews: events.length,
+      totalViews: combined.length,
       uniqueVisitors: sessions.size,
       viewsLast7Days: views7,
       viewsLast30Days: views30,
@@ -1465,25 +1484,26 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
   const [totalsRes, dailyRes, topRes, devRes] = await Promise.all([
     pool.query(`
       SELECT
-        COUNT(*)::int AS total_views,
-        COUNT(DISTINCT session_hash)::int AS unique_visitors,
-        COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::int AS views_7d,
-        COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')::int AS views_30d
+        COUNT(*) FILTER (WHERE event_type = 'page_view')::int AS total_views,
+        COUNT(DISTINCT COALESCE(NULLIF(visitor_id, ''), session_hash)) FILTER (WHERE event_type = 'page_view')::int AS unique_visitors,
+        COUNT(*) FILTER (WHERE event_type = 'page_view' AND created_at >= NOW() - INTERVAL '7 days')::int AS views_7d,
+        COUNT(*) FILTER (WHERE event_type = 'page_view' AND created_at >= NOW() - INTERVAL '30 days')::int AS views_30d
       FROM analytics_events
     `),
     pool.query(`
       SELECT
         to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
         COUNT(*)::int AS views,
-        COUNT(DISTINCT session_hash)::int AS visitors
+        COUNT(DISTINCT COALESCE(NULLIF(visitor_id, ''), session_hash))::int AS visitors
       FROM analytics_events
-      WHERE created_at >= NOW() - INTERVAL '14 days'
+      WHERE event_type = 'page_view' AND created_at >= NOW() - INTERVAL '14 days'
       GROUP BY 1
       ORDER BY 1 ASC
     `),
     pool.query(`
       SELECT path, COUNT(*)::int AS views
       FROM analytics_events
+      WHERE event_type = 'page_view'
       GROUP BY path
       ORDER BY views DESC
       LIMIT 8
@@ -1491,6 +1511,7 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
     pool.query(`
       SELECT user_agent_type AS device, COUNT(*)::int AS count
       FROM analytics_events
+      WHERE event_type = 'page_view'
       GROUP BY user_agent_type
     `),
   ]);
