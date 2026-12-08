@@ -156,7 +156,7 @@ export function ContactSection({
     <section
       id="contact"
       aria-labelledby="contact-heading"
-      className="relative py-24 md:py-36 px-6 md:px-12"
+      className="relative overflow-hidden py-24 md:py-36 px-6 md:px-12"
     >
       <div
         aria-hidden="true"

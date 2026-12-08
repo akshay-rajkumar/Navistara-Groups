@@ -113,7 +113,7 @@ export function PageExperience({
       lenis.destroy();
       lenisRef.current = null;
     };
-  }, [reducedMotion]);
+  }, [reducedMotion, journeyEnabled]);
 
   const handlePhaseChange = useCallback(
     (progress: number) => {
@@ -173,7 +173,7 @@ export function PageExperience({
         initial={reducedMotion ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.6 }}
-        className="relative bg-space text-pure"
+        className="relative overflow-x-clip bg-space text-pure"
       >
         {sections.map((section) => {
           if (!section.isEnabled) return null;

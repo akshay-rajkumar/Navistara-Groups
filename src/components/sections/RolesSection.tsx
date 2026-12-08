@@ -222,7 +222,7 @@ export function RolesSection({
       ref={sectionRef}
       id="roles"
       aria-labelledby="roles-heading"
-      className={`relative px-6 md:px-12 ${
+      className={`relative overflow-hidden px-6 md:px-12 ${
         standalone ? "pt-32 pb-24" : "py-24 md:py-32"
       }`}
     >

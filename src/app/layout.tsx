@@ -3,7 +3,7 @@ import Script from "next/script";
 import localFont from "next/font/local";
 import "./globals.css";
 import { COMPANY_CONFIG } from "@/config/company";
-import { getSiteSettings } from "@/lib/cms-store";
+import { loadCachedSiteSettings } from "@/lib/public-site";
 import { MotionProvider } from "@/components/ui/MotionContext";
 import { CursorGlow } from "@/components/ui/CursorGlow";
 import { RealtimeRoot } from "@/components/realtime/RealtimeRoot";
@@ -34,7 +34,7 @@ function hexToRgbChannels(hex: string, fallback: string): string {
 }
 
 export async function generateViewport(): Promise<Viewport> {
-  const settings = await getSiteSettings();
+  const settings = await loadCachedSiteSettings();
   return {
     themeColor: settings.theme.backgroundColor || "#050508",
     width: "device-width",
@@ -43,7 +43,7 @@ export async function generateViewport(): Promise<Viewport> {
 }
 
 export async function generateMetadata(): Promise<Metadata> {
-  const settings = await getSiteSettings();
+  const settings = await loadCachedSiteSettings();
   const baseUrl = settings.seo.canonicalBaseUrl || COMPANY_CONFIG.brand.siteUrl;
   let metadataBase: URL;
   try {
@@ -99,7 +99,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const settings = await getSiteSettings();
+  const settings = await loadCachedSiteSettings();
   const themeStyle = {
     "--bg-space": settings.theme.backgroundColor,
     "--bg-midnight": settings.theme.surfaceColor,

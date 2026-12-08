@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { getAdminSession } from "@/lib/admin-auth";
 import {
   getPageBySlug,
@@ -6,6 +7,9 @@ import {
   listSections,
 } from "@/lib/cms-store";
 import type { SitePage, SiteSection, SiteSettings } from "@/lib/cms-types";
+
+export const loadCachedSiteSettings = cache(getSiteSettings);
+const loadCachedAdminSession = cache(getAdminSession);
 
 export interface PublicSiteBundle {
   settings: SiteSettings;
@@ -19,11 +23,11 @@ export async function loadPublicSiteBundle(options: {
   pageSlug?: string;
   previewDraft?: boolean;
 } = {}): Promise<PublicSiteBundle> {
-  const session = await getAdminSession();
+  const session = await loadCachedAdminSession();
   const includeDrafts = Boolean(options.previewDraft && session);
 
   const [settings, sections, pages] = await Promise.all([
-    getSiteSettings(),
+    loadCachedSiteSettings(),
     listSections({
       pageSlug: options.pageSlug,
       publicOnly: true,
@@ -52,11 +56,11 @@ export async function loadPublicPageBySlug(
   maintenanceBlocked: boolean;
   isAdminPreview: boolean;
 }> {
-  const session = await getAdminSession();
+  const session = await loadCachedAdminSession();
   const includeDrafts = Boolean(previewDraft && session);
   const [page, settings] = await Promise.all([
     getPageBySlug(slug, { publicOnly: true, includeDrafts }),
-    getSiteSettings(),
+    loadCachedSiteSettings(),
   ]);
 
   return {

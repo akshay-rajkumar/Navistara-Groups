@@ -99,11 +99,22 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (body.password && body.password.length < 8) {
-    return NextResponse.json(
-      { ok: false, message: "Password must be at least 8 characters long." },
-      { status: 400 }
-    );
+  if (body.password) {
+    const strong =
+      body.password.length >= 8 &&
+      /[a-z]/.test(body.password) &&
+      /[A-Z]/.test(body.password) &&
+      /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(body.password);
+    if (!strong) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message:
+            "Password must be at least 8 characters with uppercase, lowercase, and a number or symbol.",
+        },
+        { status: 400 }
+      );
+    }
   }
 
   if (!body.id && !body.password) {

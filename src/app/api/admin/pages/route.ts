@@ -65,6 +65,29 @@ export async function POST(request: NextRequest) {
   const canonicalUrl = body.canonicalUrl
     ? sanitizeSafeUrl(body.canonicalUrl)
     : null;
+  const sanitizedBlocks = Array.isArray(body.blocks)
+    ? body.blocks.map((blk) => ({
+        ...blk,
+        imageUrl: blk.imageUrl
+          ? sanitizeSafeUrl(blk.imageUrl, { allowDataImage: true }) || null
+          : null,
+        videoUrl: blk.videoUrl
+          ? sanitizeSafeUrl(blk.videoUrl) || null
+          : null,
+        buttonHref: blk.buttonHref
+          ? sanitizeSafeUrl(blk.buttonHref, { allowHash: true }) || undefined
+          : undefined,
+        cards: Array.isArray(blk.cards)
+          ? blk.cards.map((c) => ({
+              ...c,
+              imageUrl: c.imageUrl
+                ? sanitizeSafeUrl(c.imageUrl, { allowDataImage: true }) || null
+                : null,
+              href: c.href ? sanitizeSafeUrl(c.href, { allowHash: true }) || undefined : undefined,
+            }))
+          : blk.cards,
+      }))
+    : undefined;
 
   try {
     const saved = await upsertPage(
@@ -74,6 +97,7 @@ export async function POST(request: NextRequest) {
         slug,
         ogImage,
         canonicalUrl,
+        ...(sanitizedBlocks ? { blocks: sanitizedBlocks } : {}),
       },
       auth.session.email,
       mode

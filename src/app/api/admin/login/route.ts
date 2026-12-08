@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
   }
 
   const ip = getRequestIp(request);
-  const limit = checkLoginRateLimit(ip);
+  const limit = await checkLoginRateLimit(ip);
   if (!limit.allowed) {
     return NextResponse.json(
       {
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
 
   const auth = await authenticateAdminUser(email, password);
   if (!auth.ok) {
-    recordFailedLogin(ip);
+    await recordFailedLogin(ip);
     await writeAuditLog({
       actorEmail: email.toLowerCase(),
       actorRole: "viewer",
@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  clearFailedLogins(ip);
+  await clearFailedLogins(ip);
   const token = signSessionToken(auth.user);
   await writeAuditLog({
     actorEmail: auth.user.email,

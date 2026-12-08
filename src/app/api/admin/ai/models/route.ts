@@ -1,17 +1,12 @@
-import { NextResponse } from "next/server";
-import { getAdminSession } from "@/lib/admin-auth";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdminAccess } from "@/lib/admin-auth";
 import { listAiGatewayModels } from "@/lib/ai-gateway";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const session = await getAdminSession();
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, message: "Unauthorized." },
-      { status: 401 }
-    );
-  }
+export async function GET(request: NextRequest) {
+  const auth = await requireAdminAccess(request);
+  if (!auth.ok) return auth.response;
 
   const result = await listAiGatewayModels();
   return NextResponse.json(

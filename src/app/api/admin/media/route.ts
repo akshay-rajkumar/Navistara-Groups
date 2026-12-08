@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRequestIp, requireAdminAccess } from "@/lib/admin-auth";
 import {
+  isSafeSvgDataUrl,
   listMediaAssets,
   sanitizeSafeUrl,
   setMediaDeletedState,
@@ -46,6 +47,12 @@ function isValidMediaPayload(mimeType: string, url: string): string | null {
       /^data:(image\/(png|jpe?g|webp|avif|gif|svg\+xml)|video\/(mp4|webm)|application\/pdf);base64,[A-Za-z0-9+/=]+$/i;
     if (!allowedDataRegex.test(url)) {
       return "Uploaded file encoding is invalid or mismatched.";
+    }
+    if (
+      url.toLowerCase().startsWith("data:image/svg+xml") &&
+      !isSafeSvgDataUrl(url)
+    ) {
+      return "Uploaded SVG contains disallowed scripts or event handlers.";
     }
     if (url.length > MAX_DATA_URL_BYTES) {
       return "Uploaded file exceeds maximum allowed size (4.5 MB raw / 6.5 MB encoded).";

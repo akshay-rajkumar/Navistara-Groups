@@ -5,6 +5,7 @@ import {
   getRevisionById,
   listSections,
   reorderSections,
+  sanitizeSafeUrl,
   setSectionDeletedState,
   upsertSection,
   writeAuditLog,
@@ -85,6 +86,49 @@ export async function POST(request: NextRequest) {
     ? (body.sectionType as SectionType)
     : "rich_text";
 
+  const rawContent = (body.content as SectionContent) || {};
+  const sanitizedContent: SectionContent = {
+    ...rawContent,
+    imageUrl: rawContent.imageUrl
+      ? sanitizeSafeUrl(rawContent.imageUrl, { allowDataImage: true }) || undefined
+      : undefined,
+    videoUrl: rawContent.videoUrl
+      ? sanitizeSafeUrl(rawContent.videoUrl) || undefined
+      : undefined,
+    founder: rawContent.founder
+      ? {
+          ...rawContent.founder,
+          portraitPath: rawContent.founder.portraitPath
+            ? sanitizeSafeUrl(rawContent.founder.portraitPath, { allowDataImage: true })
+            : null,
+        }
+      : undefined,
+    buttons: Array.isArray(rawContent.buttons)
+      ? rawContent.buttons.map((b) => ({
+          ...b,
+          href: sanitizeSafeUrl(b.href, { allowHash: true }) || "#",
+        }))
+      : rawContent.buttons,
+    cards: Array.isArray(rawContent.cards)
+      ? rawContent.cards.map((c) => ({
+          ...c,
+          imageUrl: c.imageUrl
+            ? sanitizeSafeUrl(c.imageUrl, { allowDataImage: true }) || undefined
+            : undefined,
+          href: c.href ? sanitizeSafeUrl(c.href, { allowHash: true }) || undefined : undefined,
+        }))
+      : rawContent.cards,
+    slides: Array.isArray(rawContent.slides)
+      ? rawContent.slides.map((s) => ({
+          ...s,
+          imageUrl: s.imageUrl
+            ? sanitizeSafeUrl(s.imageUrl, { allowDataImage: true }) || undefined
+            : undefined,
+          href: s.href ? sanitizeSafeUrl(s.href, { allowHash: true }) || undefined : undefined,
+        }))
+      : rawContent.slides,
+  };
+
   try {
     const saved = await upsertSection(
       {
@@ -93,7 +137,7 @@ export async function POST(request: NextRequest) {
         sectionKey,
         sectionType,
         title,
-        content: (body.content as SectionContent) || {},
+        content: sanitizedContent,
         scheduledFor: body.scheduledFor ?? null,
         isEnabled: body.isEnabled ?? true,
         sortOrder: body.sortOrder,

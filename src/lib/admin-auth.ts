@@ -11,6 +11,7 @@ import {
   recordUserLogin,
   verifyPasswordHash,
 } from "@/lib/cms-store";
+import { getDbPool, isDatabaseConfigured } from "@/lib/db";
 
 const COOKIE_NAME = "navistara_admin_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours
@@ -24,15 +25,45 @@ export interface SessionPayload {
   exp: number;
 }
 
-// In-memory login attempt tracker per IP (resets on cold start)
+function makeRateBucketKey(bucket: string, ip: string): string {
+  const hashedIp = crypto
+    .createHash("sha256")
+    .update(ip)
+    .digest("hex")
+    .slice(0, 24);
+  return `${bucket}:${hashedIp}`;
+}
+
+// Persistent PostgreSQL-backed rate limiter with in-memory fallback
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 const MAX_ATTEMPTS = 5;
 const WINDOW_MS = 15 * 60 * 1000;
 
-export function checkLoginRateLimit(ip: string): {
+export async function checkLoginRateLimit(ip: string): Promise<{
   allowed: boolean;
   retryAfterSeconds?: number;
-} {
+}> {
+  if (isDatabaseConfigured()) {
+    try {
+      const pool = await getDbPool();
+      const key = makeRateBucketKey("login", ip);
+      const res = await pool.query(
+        `SELECT count, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (reset_at - NOW()))))::int AS retry_secs
+         FROM rate_limits WHERE bucket_key = $1 AND reset_at > NOW()`,
+        [key]
+      );
+      if (res.rows[0] && Number(res.rows[0].count) >= MAX_ATTEMPTS) {
+        return {
+          allowed: false,
+          retryAfterSeconds: Number(res.rows[0].retry_secs ?? 60),
+        };
+      }
+      return { allowed: true };
+    } catch {
+      // fall through to in-memory
+    }
+  }
+
   const now = Date.now();
   const entry = loginAttempts.get(ip);
   if (!entry || now > entry.resetAt) {
@@ -47,7 +78,27 @@ export function checkLoginRateLimit(ip: string): {
   return { allowed: true };
 }
 
-export function recordFailedLogin(ip: string) {
+export async function recordFailedLogin(ip: string): Promise<void> {
+  if (isDatabaseConfigured()) {
+    try {
+      const pool = await getDbPool();
+      const key = makeRateBucketKey("login", ip);
+      await pool.query(
+        `
+        INSERT INTO rate_limits (bucket_key, count, reset_at)
+        VALUES ($1, 1, NOW() + INTERVAL '15 minutes')
+        ON CONFLICT (bucket_key) DO UPDATE SET
+          count = CASE WHEN rate_limits.reset_at <= NOW() THEN 1 ELSE rate_limits.count + 1 END,
+          reset_at = CASE WHEN rate_limits.reset_at <= NOW() THEN NOW() + INTERVAL '15 minutes' ELSE rate_limits.reset_at END
+        `,
+        [key]
+      );
+      return;
+    } catch {
+      // fall through to in-memory
+    }
+  }
+
   const now = Date.now();
   const entry = loginAttempts.get(ip);
   if (!entry || now > entry.resetAt) {
@@ -57,8 +108,18 @@ export function recordFailedLogin(ip: string) {
   }
 }
 
-export function clearFailedLogins(ip: string) {
+export async function clearFailedLogins(ip: string): Promise<void> {
   loginAttempts.delete(ip);
+  if (isDatabaseConfigured()) {
+    try {
+      const pool = await getDbPool();
+      await pool.query(`DELETE FROM rate_limits WHERE bucket_key = $1`, [
+        makeRateBucketKey("login", ip),
+      ]);
+    } catch {
+      // ignore transient error
+    }
+  }
 }
 
 function getSessionSecret(): string {
@@ -310,6 +371,9 @@ export function hasPermission(
 }
 
 export function checkSameOrigin(request: NextRequest): boolean {
+  if (request.headers.get("sec-fetch-site") === "cross-site") {
+    return false;
+  }
   const origin = request.headers.get("origin");
   if (!origin) return true; // non-CORS same-origin or server calls without Origin
   const host =
@@ -326,8 +390,73 @@ export function checkSameOrigin(request: NextRequest): boolean {
 export function getRequestIp(request: NextRequest): string {
   return (
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip")?.trim() ||
+    request.headers.get("cf-connecting-ip")?.trim() ||
     "unknown"
   );
+}
+
+const ipRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+export function checkIpRateLimit(
+  bucket: string,
+  ip: string,
+  maxHits: number,
+  windowMs: number
+): { allowed: boolean; retryAfterSeconds?: number } {
+  const now = Date.now();
+  const key = `${bucket}:${ip}`;
+  const entry = ipRateBuckets.get(key);
+  if (!entry || now > entry.resetAt) {
+    if (ipRateBuckets.size > 5000) ipRateBuckets.clear();
+    ipRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return { allowed: true };
+  }
+  if (entry.count >= maxHits) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+  entry.count += 1;
+  return { allowed: true };
+}
+
+export async function checkPersistentIpRateLimit(
+  bucket: string,
+  ip: string,
+  maxHits: number,
+  windowMs: number
+): Promise<{ allowed: boolean; retryAfterSeconds?: number }> {
+  if (isDatabaseConfigured()) {
+    try {
+      const pool = await getDbPool();
+      const key = makeRateBucketKey(bucket, ip);
+      const secs = Math.max(1, Math.round(windowMs / 1000));
+      const res = await pool.query(
+        `
+        INSERT INTO rate_limits (bucket_key, count, reset_at)
+        VALUES ($1, 1, NOW() + ($2::int * INTERVAL '1 second'))
+        ON CONFLICT (bucket_key) DO UPDATE SET
+          count = CASE WHEN rate_limits.reset_at <= NOW() THEN 1 ELSE rate_limits.count + 1 END,
+          reset_at = CASE WHEN rate_limits.reset_at <= NOW() THEN NOW() + ($2::int * INTERVAL '1 second') ELSE rate_limits.reset_at END
+        RETURNING count, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (reset_at - NOW()))))::int AS retry_secs
+        `,
+        [key, secs]
+      );
+      const row = res.rows[0];
+      if (row && Number(row.count) > maxHits) {
+        return {
+          allowed: false,
+          retryAfterSeconds: Number(row.retry_secs ?? 60),
+        };
+      }
+      return { allowed: true };
+    } catch {
+      // fallback to memory if DB unavailable
+    }
+  }
+  return checkIpRateLimit(bucket, ip, maxHits, windowMs);
 }
 
 export async function requireAdminAccess(

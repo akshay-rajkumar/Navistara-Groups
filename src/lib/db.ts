@@ -115,7 +115,7 @@ export interface LocalStoreData {
 }
 
 const LOCAL_STORE_PATH = path.join(process.cwd(), ".data", "cms-store.json");
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 declare global {
   // eslint-disable-next-line no-var
@@ -523,6 +523,12 @@ async function ensureSchema(pool: Pool): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_analytics_sessions_last_seen ON analytics_sessions (last_seen_at DESC);
     CREATE INDEX IF NOT EXISTS idx_analytics_sessions_started ON analytics_sessions (started_at DESC);
     CREATE INDEX IF NOT EXISTS idx_analytics_sessions_visitor ON analytics_sessions (visitor_id);
+
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      bucket_key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL DEFAULT 1,
+      reset_at TIMESTAMPTZ NOT NULL
+    );
   `);
 
     // Seed initial divisions & projects strictly once on a brand-new database

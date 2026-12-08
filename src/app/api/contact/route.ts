@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { checkPersistentIpRateLimit, getRequestIp } from "@/lib/admin-auth";
 import { createInquiry, updateInquiryDelivery } from "@/lib/db";
 import {
   getMailConfigSummary,
@@ -22,6 +23,24 @@ interface ContactPayload {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(request: NextRequest) {
+  const ip = getRequestIp(request);
+  const limit = await checkPersistentIpRateLimit(
+    "contact",
+    ip,
+    5,
+    15 * 60 * 1000
+  );
+  if (!limit.allowed) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "RATE_LIMITED",
+        message: `Too many inquiries submitted. Please wait ${limit.retryAfterSeconds}s before trying again.`,
+      },
+      { status: 429 }
+    );
+  }
+
   let body: ContactPayload;
   try {
     body = (await request.json()) as ContactPayload;

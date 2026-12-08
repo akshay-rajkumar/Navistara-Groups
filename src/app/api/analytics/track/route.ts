@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { getAdminSession } from "@/lib/admin-auth";
+import { checkIpRateLimit, getAdminSession } from "@/lib/admin-auth";
 import type { AnalyticsEventType, AnalyticsTrackPayload } from "@/lib/analytics-types";
 import {
   getClientIp,
@@ -59,6 +59,11 @@ export async function POST(request: NextRequest) {
     : "page_view";
 
   const ip = getClientIp(request);
+  const limit = checkIpRateLimit("analytics", ip, 150, 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json({ ok: true, skipped: "rate_limited" }, { status: 429 });
+  }
+
   const day = new Date().toISOString().slice(0, 10);
   const fallbackSessionHash = crypto
     .createHash("sha256")

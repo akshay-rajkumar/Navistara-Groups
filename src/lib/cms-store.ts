@@ -50,6 +50,27 @@ export function verifyPasswordHash(password: string, storedHash: string): boolea
   }
 }
 
+export function isSafeSvgDataUrl(dataUrl: string): boolean {
+  const match = /^data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)$/i.exec(
+    dataUrl.trim()
+  );
+  if (!match) return false;
+  try {
+    const decoded = Buffer.from(match[1], "base64").toString("utf8");
+    // Block active HTML/script constructs inside uploaded SVGs
+    if (
+      /<script\b|<foreignObject\b|<iframe\b|<object\b|<embed\b|javascript:|vbscript:|\bon[a-z]+\s*=/i.test(
+        decoded
+      )
+    ) {
+      return false;
+    }
+    return /<svg\b/i.test(decoded);
+  } catch {
+    return false;
+  }
+}
+
 export function sanitizeSafeUrl(
   raw: string | null | undefined,
   options: { allowDataImage?: boolean; allowHash?: boolean } = {}
@@ -59,13 +80,17 @@ export function sanitizeSafeUrl(
   if (!trimmed) return null;
   if (options.allowHash && trimmed.startsWith("#")) return trimmed;
   if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
-  if (
-    options.allowDataImage &&
-    /^data:image\/(png|jpe?g|webp|avif|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(
-      trimmed
-    )
-  ) {
-    return trimmed;
+  if (options.allowDataImage) {
+    if (
+      /^data:image\/(png|jpe?g|webp|avif|gif);base64,[A-Za-z0-9+/=]+$/i.test(
+        trimmed
+      )
+    ) {
+      return trimmed;
+    }
+    if (isSafeSvgDataUrl(trimmed)) {
+      return trimmed;
+    }
   }
   try {
     const parsed = new URL(trimmed);
