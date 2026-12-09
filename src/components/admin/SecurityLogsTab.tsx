@@ -15,6 +15,7 @@ import type {
 } from "@/lib/cms-types";
 import {
   ConfirmDialog,
+  readJsonSafe,
   type ActiveAdminSessionUser,
 } from "@/components/admin/AdminShared";
 
@@ -52,10 +53,10 @@ export function SecurityLogsTab({
       ]);
 
       const [auditJson, secJson, pageJson, mediaJson] = await Promise.all([
-        auditRes.json(),
-        secRes.json(),
-        pageRes.json(),
-        mediaRes.json(),
+        readJsonSafe(auditRes),
+        readJsonSafe(secRes),
+        readJsonSafe(pageRes),
+        readJsonSafe(mediaRes),
       ]);
 
       if (auditRes.ok && auditJson.ok) setLogs(auditJson.logs || []);
@@ -92,17 +93,21 @@ export function SecurityLogsTab({
         : kind === "page"
         ? "/api/admin/pages"
         : "/api/admin/media";
-    const res = await fetch(url, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "restore", id }),
-    });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      onToast({ type: "ok", text: `Restored ${kind} successfully.` });
-      await load();
-    } else {
-      onToast({ type: "err", text: data.message || "Restore failed." });
+    try {
+      const res = await fetch(url, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "restore", id }),
+      });
+      const data = await readJsonSafe(res);
+      if (res.ok && data.ok) {
+        onToast({ type: "ok", text: `Restored ${kind} successfully.` });
+        await load();
+      } else {
+        onToast({ type: "err", text: data.message || "Restore failed." });
+      }
+    } catch {
+      onToast({ type: "err", text: `Network error restoring ${kind}.` });
     }
   };
 
@@ -116,16 +121,20 @@ export function SecurityLogsTab({
         : kind === "page"
         ? "/api/admin/pages"
         : "/api/admin/media";
-    const res = await fetch(`${base}/${encodeURIComponent(id)}?permanent=1`, {
-      method: "DELETE",
-    });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      onToast({ type: "ok", text: `Permanently deleted ${kind}.` });
-      setPermTarget(null);
-      await load();
-    } else {
-      onToast({ type: "err", text: data.message || "Permanent delete failed." });
+    try {
+      const res = await fetch(`${base}/${encodeURIComponent(id)}?permanent=1`, {
+        method: "DELETE",
+      });
+      const data = await readJsonSafe(res);
+      if (res.ok && data.ok) {
+        onToast({ type: "ok", text: `Permanently deleted ${kind}.` });
+        setPermTarget(null);
+        await load();
+      } else {
+        onToast({ type: "err", text: data.message || "Permanent delete failed." });
+      }
+    } catch {
+      onToast({ type: "err", text: `Network error deleting ${kind}.` });
     }
   };
 

@@ -12,6 +12,8 @@ import {
 } from "@/lib/admin-auth";
 import { writeAuditLog } from "@/lib/cms-store";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(request: NextRequest) {
   if (!checkSameOrigin(request)) {
     return NextResponse.json(
@@ -32,16 +34,6 @@ export async function POST(request: NextRequest) {
   }
 
   const ip = getRequestIp(request);
-  const limit = await checkLoginRateLimit(ip);
-  if (!limit.allowed) {
-    return NextResponse.json(
-      {
-        ok: false,
-        message: `Too many failed attempts. Try again in ${limit.retryAfterSeconds}s.`,
-      },
-      { status: 429 }
-    );
-  }
 
   let body: { email?: string; password?: string };
   try {
@@ -56,6 +48,17 @@ export async function POST(request: NextRequest) {
   const email = (body.email || "").trim();
   const password = body.password || "";
 
+  const limit = await checkLoginRateLimit(ip, email);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: `Too many failed attempts. Try again in ${limit.retryAfterSeconds}s.`,
+      },
+      { status: 429 }
+    );
+  }
+
   if (!email || !password) {
     return NextResponse.json(
       { ok: false, message: "Email and password are required." },
@@ -65,7 +68,7 @@ export async function POST(request: NextRequest) {
 
   const auth = await authenticateAdminUser(email, password);
   if (!auth.ok) {
-    await recordFailedLogin(ip);
+    await recordFailedLogin(ip, email);
     await writeAuditLog({
       actorEmail: email.toLowerCase(),
       actorRole: "viewer",
@@ -80,7 +83,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  await clearFailedLogins(ip);
+  await clearFailedLogins(ip, email);
   const token = signSessionToken(auth.user);
   await writeAuditLog({
     actorEmail: auth.user.email,

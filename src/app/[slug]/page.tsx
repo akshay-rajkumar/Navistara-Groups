@@ -32,16 +32,21 @@ export default async function DynamicCmsPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ previewDraft?: string }>;
+  searchParams: Promise<{ previewDraft?: string; previewToken?: string }>;
 }) {
   const { slug } = await params;
   const query = await searchParams;
   const previewDraft = query?.previewDraft === "1";
+  const previewToken = query?.previewToken;
 
   const [{ page, settings, maintenanceBlocked, isAdminPreview }, bundle] =
     await Promise.all([
-      loadPublicPageBySlug(`/${slug}`, previewDraft),
-      loadPublicSiteBundle({ pageSlug: `/${slug}`, previewDraft }),
+      loadPublicPageBySlug(`/${slug}`, previewDraft, previewToken),
+      loadPublicSiteBundle({
+        pageSlug: `/${slug}`,
+        previewDraft,
+        previewToken,
+      }),
     ]);
 
   if (maintenanceBlocked) return <MaintenanceView settings={settings} />;

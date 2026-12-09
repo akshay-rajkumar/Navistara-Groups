@@ -137,28 +137,42 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const saved = await upsertAdminUser(
-    {
-      id: body.id,
-      email,
-      fullName,
-      role,
-      permissions: requestedPermissions,
-      status: body.status === "suspended" ? "suspended" : "active",
-      password: body.password,
-    },
-    auth.session.email
-  );
+  try {
+    const saved = await upsertAdminUser(
+      {
+        id: body.id,
+        email,
+        fullName,
+        role,
+        permissions: requestedPermissions,
+        status: body.status === "suspended" ? "suspended" : "active",
+        password: body.password,
+      },
+      auth.session.email
+    );
 
-  await writeAuditLog({
-    actorEmail: auth.session.email,
-    actorRole: auth.session.role,
-    action: body.id ? "user.update" : "user.create",
-    entityType: "user",
-    entityId: saved.id,
-    summary: `${body.id ? "Updated" : "Created"} user "${saved.email}" (${saved.role}, ${saved.status})`,
-    ipAddress: getRequestIp(request),
-  });
+    await writeAuditLog({
+      actorEmail: auth.session.email,
+      actorRole: auth.session.role,
+      action: body.id ? "user.update" : "user.create",
+      entityType: "user",
+      entityId: saved.id,
+      summary: `${body.id ? "Updated" : "Created"} user "${saved.email}" (${saved.role}, ${saved.status})`,
+      ipAddress: getRequestIp(request),
+    });
 
-  return NextResponse.json({ ok: true, user: saved });
+    return NextResponse.json({ ok: true, user: saved });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to save user.";
+    const isDuplicate = /unique|duplicate/i.test(msg);
+    return NextResponse.json(
+      {
+        ok: false,
+        message: isDuplicate
+          ? "Another user already uses that email address."
+          : msg,
+      },
+      { status: isDuplicate ? 409 : 400 }
+    );
+  }
 }

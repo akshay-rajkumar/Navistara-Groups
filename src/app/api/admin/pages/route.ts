@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { getRequestIp, requireAdminAccess } from "@/lib/admin-auth";
+import {
+  getRequestIp,
+  hasPermission,
+  requireAdminAccess,
+} from "@/lib/admin-auth";
 import {
   getRevisionById,
   listPages,
@@ -57,6 +61,22 @@ export async function POST(request: NextRequest) {
       { ok: false, message: "Page title and URL slug are required." },
       { status: 400 }
     );
+  }
+
+  if (mode === "schedule") {
+    const rawSched =
+      typeof body.scheduledFor === "string" ? body.scheduledFor.trim() : "";
+    const parsedTime = rawSched ? Date.parse(rawSched) : NaN;
+    if (!rawSched || !Number.isFinite(parsedTime) || parsedTime <= Date.now()) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message:
+            "A valid future scheduledFor date/time is required when scheduling.",
+        },
+        { status: 400 }
+      );
+    }
   }
 
   const ogImage = body.ogImage
@@ -176,6 +196,15 @@ export async function PATCH(request: NextRequest) {
   }
 
   if (body.action === "restore_revision" && body.revisionId) {
+    if (!hasPermission(auth.session, "publish_content")) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: "Publish permission is required to restore and publish revisions.",
+        },
+        { status: 403 }
+      );
+    }
     const rev = await getRevisionById(body.revisionId);
     if (!rev || rev.entityType !== "page") {
       return NextResponse.json(

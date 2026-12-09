@@ -348,6 +348,7 @@ export function CinematicJourney({
   const isOpening = uiProgress < 0.06;
   const isCloudTransition = uiProgress >= 0.49 && uiProgress < 0.58;
   const isCampusReveal = uiProgress >= 0.58 && uiProgress < 0.84;
+  const isCampusEntranceHero = uiProgress >= 0.76 && uiProgress < 0.84;
   const isLobbyPhase = uiProgress >= 0.91;
 
   const showEarth = uiProgress < 0.58;
@@ -523,9 +524,6 @@ export function CinematicJourney({
                   {telemetry.lat} · {telemetry.lon}
                 </div>
               </div>
-              <div className="hidden sm:block max-w-xs text-right text-[10px] text-platinum/55">
-                {COMPANY_CONFIG.earthSequence.imageryAttribution}
-              </div>
             </div>
 
             {activeEarthMarker && (
@@ -552,7 +550,14 @@ export function CinematicJourney({
               </div>
             </div>
 
-            <div className="max-w-3xl pb-6 md:pb-10">
+            <div
+              aria-hidden={!isCampusEntranceHero}
+              className={`max-w-3xl pb-6 md:pb-10 transition-opacity duration-500 ${
+                isCampusEntranceHero
+                  ? "opacity-100 pointer-events-auto"
+                  : "opacity-0 pointer-events-none"
+              }`}
+            >
               <p className="text-xs uppercase tracking-[0.28em] text-electric">
                 Coimbatore Conceptual Vision
               </p>
@@ -562,7 +567,7 @@ export function CinematicJourney({
               <p className="mt-3 font-display text-xl font-medium text-gradient-gold sm:text-3xl">
                 {settings.primaryTagline}
               </p>
-              <div className="pointer-events-auto mt-7 flex flex-wrap gap-4">
+              <div className="mt-7 flex flex-wrap gap-4">
                 <MagneticButton
                   variant="primary"
                   onClick={() => onJumpToSection("about")}

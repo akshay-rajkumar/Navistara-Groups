@@ -449,8 +449,6 @@ export function getDefaultSections(): SiteSection[] {
       content: {
         badgeText: "Our Business Ecosystem",
         heading: "Business Divisions. One Unified Vision.",
-        subheading:
-          "Clearly distinguishing active capabilities, registered NIC activity areas, and future initiatives under development.",
       },
       draftContent: null,
       status: "published",

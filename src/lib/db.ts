@@ -151,7 +151,8 @@ function createPgPool(rawConnectionString: string, max = 5): Pool {
   const pool = new Pool({
     connectionString,
     max,
-    connectionTimeoutMillis: 4000,
+    connectionTimeoutMillis: 15000,
+    idleTimeoutMillis: 20000,
     ssl: isLocalhost ? false : undefined,
   });
 
@@ -1059,6 +1060,7 @@ export async function resetCardsToDefaults(actorEmail: string): Promise<void> {
     const defaults = getDefaultCards();
     const existing = readLocalStore();
     writeLocalStore({
+      ...existing,
       divisions: defaults.divisions,
       projects: defaults.projects,
       roles: defaults.roles,

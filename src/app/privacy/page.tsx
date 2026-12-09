@@ -23,12 +23,13 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PrivacyPage({
   searchParams,
 }: {
-  searchParams: Promise<{ previewDraft?: string }>;
+  searchParams: Promise<{ previewDraft?: string; previewToken?: string }>;
 }) {
   const params = await searchParams;
   const { page, settings, maintenanceBlocked } = await loadPublicPageBySlug(
     "/privacy",
-    params?.previewDraft === "1"
+    params?.previewDraft === "1",
+    params?.previewToken
   );
 
   if (maintenanceBlocked) return <MaintenanceView settings={settings} />;

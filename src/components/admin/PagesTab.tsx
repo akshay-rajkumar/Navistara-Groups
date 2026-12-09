@@ -23,6 +23,7 @@ import {
   canAccess,
   ConfirmDialog,
   MediaPickerModal,
+  readJsonSafe,
   type ActiveAdminSessionUser,
 } from "@/components/admin/AdminShared";
 
@@ -62,7 +63,7 @@ export function PagesTab({
     setLoading(true);
     try {
       const res = await fetch("/api/admin/pages", { cache: "no-store" });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (res.ok && data.ok) {
         setPages(data.pages || []);
       }
@@ -136,7 +137,7 @@ export function PagesTab({
           mode,
         }),
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (res.ok && data.ok) {
         onToast({
           type: "ok",
@@ -159,43 +160,57 @@ export function PagesTab({
 
   const loadRevisions = async (p: SitePage) => {
     setRevTarget(p);
-    const res = await fetch(
-      `/api/admin/audit?entityType=page&entityId=${encodeURIComponent(p.id)}`,
-      { cache: "no-store" }
-    );
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      setRevisions(data.revisions || []);
+    try {
+      const res = await fetch(
+        `/api/admin/audit?entityType=page&entityId=${encodeURIComponent(p.id)}`,
+        { cache: "no-store" }
+      );
+      const data = await readJsonSafe(res);
+      if (res.ok && data.ok) {
+        setRevisions(data.revisions || []);
+      } else {
+        onToast({ type: "err", text: data.message || "Could not load revisions." });
+      }
+    } catch {
+      onToast({ type: "err", text: "Network error loading revisions." });
     }
   };
 
   const restoreRevision = async (revisionId: string) => {
-    const res = await fetch("/api/admin/pages", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "restore_revision", revisionId }),
-    });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      onToast({ type: "ok", text: "Restored previously saved page version." });
-      setRevTarget(null);
-      await load();
-    } else {
-      onToast({ type: "err", text: data.message || "Restore failed." });
+    try {
+      const res = await fetch("/api/admin/pages", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "restore_revision", revisionId }),
+      });
+      const data = await readJsonSafe(res);
+      if (res.ok && data.ok) {
+        onToast({ type: "ok", text: "Restored previously saved page version." });
+        setRevTarget(null);
+        await load();
+      } else {
+        onToast({ type: "err", text: data.message || "Restore failed." });
+      }
+    } catch {
+      onToast({ type: "err", text: "Network error restoring revision." });
     }
   };
 
   const handleDelete = async (p: SitePage) => {
-    const res = await fetch(`/api/admin/pages/${encodeURIComponent(p.id)}`, {
-      method: "DELETE",
-    });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      onToast({ type: "ok", text: `Moved "${p.title}" to Trash.` });
-      setConfirmDelete(null);
-      await load();
-    } else {
-      onToast({ type: "err", text: data.message || "Delete failed." });
+    try {
+      const res = await fetch(`/api/admin/pages/${encodeURIComponent(p.id)}`, {
+        method: "DELETE",
+      });
+      const data = await readJsonSafe(res);
+      if (res.ok && data.ok) {
+        onToast({ type: "ok", text: `Moved "${p.title}" to Trash.` });
+        setConfirmDelete(null);
+        await load();
+      } else {
+        onToast({ type: "err", text: data.message || "Delete failed." });
+      }
+    } catch {
+      onToast({ type: "err", text: "Network error moving page to Trash." });
     }
   };
 
@@ -365,9 +380,9 @@ export function PagesTab({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md overflow-y-auto"
+          className="!mt-0 fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:items-center backdrop-blur-md"
         >
-          <div className="glass-panel-gold my-8 w-full max-w-3xl rounded-3xl p-6 md:p-8 space-y-4">
+          <div className="glass-panel-gold my-auto w-full max-w-3xl rounded-3xl p-6 md:p-8 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-xl font-bold text-pure">
                 {editing.id ? `Edit Page: ${editing.title}` : "Create New Page"}

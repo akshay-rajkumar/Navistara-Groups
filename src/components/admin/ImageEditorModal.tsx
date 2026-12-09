@@ -139,6 +139,16 @@ export function ImageEditorModal({
   const [brushSoftness, setBrushSoftness] = useState(0.35);
   const [hexInput, setHexInput] = useState("#080f24");
   const isPaintingRef = useRef(false);
+  const customBgUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (customBgUrlRef.current) {
+        URL.revokeObjectURL(customBgUrlRef.current);
+        customBgUrlRef.current = null;
+      }
+    };
+  }, []);
 
   // Preview modes
   const [viewMode, setViewMode] = useState<"editor" | "compare" | "section">("editor");
@@ -462,7 +472,11 @@ export function ImageEditorModal({
   const handleCustomBgUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (customBgUrlRef.current) {
+      URL.revokeObjectURL(customBgUrlRef.current);
+    }
     const objUrl = URL.createObjectURL(file);
+    customBgUrlRef.current = objUrl;
     try {
       const img = await loadImageElement(objUrl);
       bgImageRef.current = img;
@@ -703,9 +717,10 @@ export function ImageEditorModal({
           : "webp";
 
       // Maintain original image backup before overwriting or saving edited new upload
+      let backupSaved = false;
       if (backupOriginal) {
         if (mode === "replace" && sourceAsset && originalDataUrlRef.current) {
-          await fetch("/api/admin/media", {
+          const bRes = await fetch("/api/admin/media", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -719,14 +734,15 @@ export function ImageEditorModal({
               url: originalDataUrlRef.current,
               altText: `Original backup of ${sourceAsset.title}`,
             }),
-          });
+          }).catch(() => null);
+          backupSaved = Boolean(bRes?.ok);
         } else if (
           mode === "new" &&
           sourceFile &&
           historyIdx > 0 &&
           originalDataUrlRef.current
         ) {
-          await fetch("/api/admin/media", {
+          const bRes = await fetch("/api/admin/media", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -740,7 +756,8 @@ export function ImageEditorModal({
               url: originalDataUrlRef.current,
               altText: `Original backup of ${sourceNameRef.current}`,
             }),
-          });
+          }).catch(() => null);
+          backupSaved = Boolean(bRes?.ok);
         }
       }
 
@@ -767,16 +784,26 @@ export function ImageEditorModal({
           altText: sourceAsset?.altText || targetTitle,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.message || "Failed to save edited image.");
+      const rawText = await res.text();
+      let data: { ok?: boolean; message?: string; asset?: MediaAsset } = {};
+      try {
+        data = JSON.parse(rawText) as typeof data;
+      } catch {
+        data = {};
+      }
+      if (!res.ok || !data.ok || !data.asset) {
+        throw new Error(
+          data.message || `Failed to save edited image (HTTP ${res.status}).`
+        );
       }
 
       onToast?.({
         type: "ok",
         text:
           mode === "replace"
-            ? `Replaced "${targetTitle}" (original backed up).`
+            ? backupSaved
+              ? `Replaced "${targetTitle}" (original backed up).`
+              : `Replaced "${targetTitle}".`
             : `Saved "${data.asset.title}" and applied.`,
       });
       onApply({ asset: data.asset, mode });

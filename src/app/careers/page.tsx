@@ -27,13 +27,17 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function CareersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ previewDraft?: string }>;
+  searchParams: Promise<{ previewDraft?: string; previewToken?: string }>;
 }) {
   const params = await searchParams;
   const [{ divisions }, { page, settings, maintenanceBlocked }] =
     await Promise.all([
       getPublicCards(),
-      loadPublicPageBySlug("/careers", params?.previewDraft === "1"),
+      loadPublicPageBySlug(
+        "/careers",
+        params?.previewDraft === "1",
+        params?.previewToken
+      ),
     ]);
 
   if (maintenanceBlocked) return <MaintenanceView settings={settings} />;

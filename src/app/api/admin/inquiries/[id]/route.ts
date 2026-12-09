@@ -9,6 +9,8 @@ import { writeAuditLog } from "@/lib/cms-store";
 
 const ALLOWED_STATUSES = new Set<InquiryStatus>(["unread", "read", "replied"]);
 
+export const dynamic = "force-dynamic";
+
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }

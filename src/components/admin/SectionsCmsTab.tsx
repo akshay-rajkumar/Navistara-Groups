@@ -23,10 +23,12 @@ import type {
   SectionType,
   SiteSection,
 } from "@/lib/cms-types";
+import { COMPANY_CONFIG } from "@/config/company";
 import {
   canAccess,
   ConfirmDialog,
   MediaPickerModal,
+  readJsonSafe,
   type ActiveAdminSessionUser,
 } from "@/components/admin/AdminShared";
 
@@ -71,7 +73,7 @@ export function SectionsCmsTab({
     setLoading(true);
     try {
       const res = await fetch("/api/admin/sections", { cache: "no-store" });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (res.ok && data.ok) {
         setSections(data.sections || []);
       }
@@ -172,7 +174,7 @@ export function SectionsCmsTab({
           mode,
         }),
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (res.ok && data.ok) {
         onToast({
           type: "ok",
@@ -241,43 +243,57 @@ export function SectionsCmsTab({
 
   const loadRevisions = async (sec: SiteSection) => {
     setShowRevisionsFor(sec);
-    const res = await fetch(
-      `/api/admin/audit?entityType=section&entityId=${encodeURIComponent(sec.id)}`,
-      { cache: "no-store" }
-    );
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      setRevisions(data.revisions || []);
+    try {
+      const res = await fetch(
+        `/api/admin/audit?entityType=section&entityId=${encodeURIComponent(sec.id)}`,
+        { cache: "no-store" }
+      );
+      const data = await readJsonSafe(res);
+      if (res.ok && data.ok) {
+        setRevisions(data.revisions || []);
+      } else {
+        onToast({ type: "err", text: data.message || "Could not load revisions." });
+      }
+    } catch {
+      onToast({ type: "err", text: "Network error loading revisions." });
     }
   };
 
   const restoreRevision = async (revisionId: string) => {
-    const res = await fetch("/api/admin/sections", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "restore_revision", revisionId }),
-    });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      onToast({ type: "ok", text: "Restored previously saved section version." });
-      setShowRevisionsFor(null);
-      await load();
-    } else {
-      onToast({ type: "err", text: data.message || "Restore failed." });
+    try {
+      const res = await fetch("/api/admin/sections", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "restore_revision", revisionId }),
+      });
+      const data = await readJsonSafe(res);
+      if (res.ok && data.ok) {
+        onToast({ type: "ok", text: "Restored previously saved section version." });
+        setShowRevisionsFor(null);
+        await load();
+      } else {
+        onToast({ type: "err", text: data.message || "Restore failed." });
+      }
+    } catch {
+      onToast({ type: "err", text: "Network error restoring revision." });
     }
   };
 
   const handleSoftDelete = async (sec: SiteSection) => {
-    const res = await fetch(`/api/admin/sections/${encodeURIComponent(sec.id)}`, {
-      method: "DELETE",
-    });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      onToast({ type: "ok", text: `Moved "${sec.title}" to Trash.` });
-      setConfirmDelete(null);
-      await load();
-    } else {
-      onToast({ type: "err", text: data.message || "Delete failed." });
+    try {
+      const res = await fetch(`/api/admin/sections/${encodeURIComponent(sec.id)}`, {
+        method: "DELETE",
+      });
+      const data = await readJsonSafe(res);
+      if (res.ok && data.ok) {
+        onToast({ type: "ok", text: `Moved "${sec.title}" to Trash.` });
+        setConfirmDelete(null);
+        await load();
+      } else {
+        onToast({ type: "err", text: data.message || "Delete failed." });
+      }
+    } catch {
+      onToast({ type: "err", text: "Network error moving section to Trash." });
     }
   };
 
@@ -464,9 +480,9 @@ export function SectionsCmsTab({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md overflow-y-auto"
+          className="!mt-0 fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:items-center backdrop-blur-md"
         >
-          <div className="glass-panel-gold my-8 w-full max-w-3xl rounded-3xl p-6 md:p-8 space-y-4">
+          <div className="glass-panel-gold my-auto w-full max-w-3xl rounded-3xl p-6 md:p-8 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="font-display text-xl font-bold text-pure">
@@ -776,6 +792,224 @@ export function SectionsCmsTab({
                   }
                   className={inputClass}
                 />
+              </div>
+            )}
+
+            {editing.sectionKey === "registration" && (
+              <div className="rounded-2xl border border-pure/10 bg-midnight/40 p-4 space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-gold">
+                  Udyam Registration Details
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] uppercase text-platinum/75">
+                      Udyam Registration Number
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        editing.content.registration?.udyamRegistrationNumber ??
+                        COMPANY_CONFIG.registration.udyamRegistrationNumber
+                      }
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          content: {
+                            ...editing.content,
+                            registration: {
+                              ...COMPANY_CONFIG.registration,
+                              ...(editing.content.registration || {}),
+                              udyamRegistrationNumber: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] uppercase text-platinum/75">
+                      Verification Portal URL
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        editing.content.registration?.verificationPortalUrl ??
+                        COMPANY_CONFIG.registration.verificationPortalUrl
+                      }
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          content: {
+                            ...editing.content,
+                            registration: {
+                              ...COMPANY_CONFIG.registration,
+                              ...(editing.content.registration || {}),
+                              verificationPortalUrl: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] uppercase text-platinum/75">
+                      Enterprise Name
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        editing.content.registration?.enterpriseName ??
+                        COMPANY_CONFIG.registration.enterpriseName
+                      }
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          content: {
+                            ...editing.content,
+                            registration: {
+                              ...COMPANY_CONFIG.registration,
+                              ...(editing.content.registration || {}),
+                              enterpriseName: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] uppercase text-platinum/75">
+                      Classification
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        editing.content.registration?.classification ??
+                        COMPANY_CONFIG.registration.classification
+                      }
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          content: {
+                            ...editing.content,
+                            registration: {
+                              ...COMPANY_CONFIG.registration,
+                              ...(editing.content.registration || {}),
+                              classification: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] uppercase text-platinum/75">
+                      Major Activity
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        editing.content.registration?.majorActivity ??
+                        COMPANY_CONFIG.registration.majorActivity
+                      }
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          content: {
+                            ...editing.content,
+                            registration: {
+                              ...COMPANY_CONFIG.registration,
+                              ...(editing.content.registration || {}),
+                              majorActivity: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] uppercase text-platinum/75">
+                      Registered Location
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        editing.content.registration?.registeredLocation ??
+                        COMPANY_CONFIG.registration.registeredLocation
+                      }
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          content: {
+                            ...editing.content,
+                            registration: {
+                              ...COMPANY_CONFIG.registration,
+                              ...(editing.content.registration || {}),
+                              registeredLocation: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] uppercase text-platinum/75">
+                      Enterprise Registration Date
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        editing.content.registration?.enterpriseRegistrationDate ??
+                        COMPANY_CONFIG.registration.enterpriseRegistrationDate
+                      }
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          content: {
+                            ...editing.content,
+                            registration: {
+                              ...COMPANY_CONFIG.registration,
+                              ...(editing.content.registration || {}),
+                              enterpriseRegistrationDate: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] uppercase text-platinum/75">
+                      Udyam Registration Date
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        editing.content.registration?.udyamRegistrationDate ??
+                        COMPANY_CONFIG.registration.udyamRegistrationDate
+                      }
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          content: {
+                            ...editing.content,
+                            registration: {
+                              ...COMPANY_CONFIG.registration,
+                              ...(editing.content.registration || {}),
+                              udyamRegistrationDate: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
               </div>
             )}
 

@@ -25,34 +25,41 @@ export interface SessionPayload {
   exp: number;
 }
 
-function makeRateBucketKey(bucket: string, ip: string): string {
-  const hashedIp = crypto
+const globalForSecret = globalThis as typeof globalThis & {
+  __navistaraEphemeralSecret?: string;
+  __navistaraSecretWarned?: boolean;
+};
+
+function makeRateBucketKey(bucket: string, identifier: string): string {
+  const hashed = crypto
     .createHash("sha256")
-    .update(ip)
+    .update(identifier)
     .digest("hex")
     .slice(0, 24);
-  return `${bucket}:${hashedIp}`;
+  return `${bucket}:${hashed}`;
 }
 
 // Persistent PostgreSQL-backed rate limiter with in-memory fallback
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 const MAX_ATTEMPTS = 5;
+const MAX_ACCOUNT_ATTEMPTS = 10;
 const WINDOW_MS = 15 * 60 * 1000;
 
-export async function checkLoginRateLimit(ip: string): Promise<{
-  allowed: boolean;
-  retryAfterSeconds?: number;
-}> {
+async function checkRateBucket(
+  bucket: string,
+  identifier: string,
+  maxAttempts: number
+): Promise<{ allowed: boolean; retryAfterSeconds?: number }> {
   if (isDatabaseConfigured()) {
     try {
       const pool = await getDbPool();
-      const key = makeRateBucketKey("login", ip);
+      const key = makeRateBucketKey(bucket, identifier);
       const res = await pool.query(
         `SELECT count, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (reset_at - NOW()))))::int AS retry_secs
          FROM rate_limits WHERE bucket_key = $1 AND reset_at > NOW()`,
         [key]
       );
-      if (res.rows[0] && Number(res.rows[0].count) >= MAX_ATTEMPTS) {
+      if (res.rows[0] && Number(res.rows[0].count) >= maxAttempts) {
         return {
           allowed: false,
           retryAfterSeconds: Number(res.rows[0].retry_secs ?? 60),
@@ -65,11 +72,12 @@ export async function checkLoginRateLimit(ip: string): Promise<{
   }
 
   const now = Date.now();
-  const entry = loginAttempts.get(ip);
+  const memKey = `${bucket}:${identifier}`;
+  const entry = loginAttempts.get(memKey);
   if (!entry || now > entry.resetAt) {
     return { allowed: true };
   }
-  if (entry.count >= MAX_ATTEMPTS) {
+  if (entry.count >= maxAttempts) {
     return {
       allowed: false,
       retryAfterSeconds: Math.ceil((entry.resetAt - now) / 1000),
@@ -78,11 +86,14 @@ export async function checkLoginRateLimit(ip: string): Promise<{
   return { allowed: true };
 }
 
-export async function recordFailedLogin(ip: string): Promise<void> {
+async function recordRateBucketFailure(
+  bucket: string,
+  identifier: string
+): Promise<void> {
   if (isDatabaseConfigured()) {
     try {
       const pool = await getDbPool();
-      const key = makeRateBucketKey("login", ip);
+      const key = makeRateBucketKey(bucket, identifier);
       await pool.query(
         `
         INSERT INTO rate_limits (bucket_key, count, reset_at)
@@ -100,21 +111,23 @@ export async function recordFailedLogin(ip: string): Promise<void> {
   }
 
   const now = Date.now();
-  const entry = loginAttempts.get(ip);
+  const memKey = `${bucket}:${identifier}`;
+  const entry = loginAttempts.get(memKey);
   if (!entry || now > entry.resetAt) {
-    loginAttempts.set(ip, { count: 1, resetAt: now + WINDOW_MS });
+    if (loginAttempts.size > 5000) loginAttempts.clear();
+    loginAttempts.set(memKey, { count: 1, resetAt: now + WINDOW_MS });
   } else {
     entry.count += 1;
   }
 }
 
-export async function clearFailedLogins(ip: string): Promise<void> {
-  loginAttempts.delete(ip);
+async function clearRateBucket(bucket: string, identifier: string): Promise<void> {
+  loginAttempts.delete(`${bucket}:${identifier}`);
   if (isDatabaseConfigured()) {
     try {
       const pool = await getDbPool();
       await pool.query(`DELETE FROM rate_limits WHERE bucket_key = $1`, [
-        makeRateBucketKey("login", ip),
+        makeRateBucketKey(bucket, identifier),
       ]);
     } catch {
       // ignore transient error
@@ -122,14 +135,62 @@ export async function clearFailedLogins(ip: string): Promise<void> {
   }
 }
 
+export async function checkLoginRateLimit(
+  ip: string,
+  email?: string
+): Promise<{
+  allowed: boolean;
+  retryAfterSeconds?: number;
+}> {
+  const ipCheck = await checkRateBucket("login", ip, MAX_ATTEMPTS);
+  if (!ipCheck.allowed) return ipCheck;
+  const normalizedEmail = email?.trim().toLowerCase();
+  if (normalizedEmail) {
+    return checkRateBucket("login_acct", normalizedEmail, MAX_ACCOUNT_ATTEMPTS);
+  }
+  return { allowed: true };
+}
+
+export async function recordFailedLogin(
+  ip: string,
+  email?: string
+): Promise<void> {
+  await recordRateBucketFailure("login", ip);
+  const normalizedEmail = email?.trim().toLowerCase();
+  if (normalizedEmail) {
+    await recordRateBucketFailure("login_acct", normalizedEmail);
+  }
+}
+
+export async function clearFailedLogins(
+  ip: string,
+  email?: string
+): Promise<void> {
+  await clearRateBucket("login", ip);
+  const normalizedEmail = email?.trim().toLowerCase();
+  if (normalizedEmail) {
+    await clearRateBucket("login_acct", normalizedEmail);
+  }
+}
+
 function getSessionSecret(): string {
   const secret = process.env.ADMIN_SESSION_SECRET?.trim();
   if (secret && secret.length >= 16) return secret;
-  const fallbackSource =
-    process.env.ADMIN_PASSWORD_HASH ||
-    process.env.ADMIN_PASSWORD ||
-    "navistara-unconfigured";
-  return crypto.createHash("sha256").update(fallbackSource).digest("hex");
+  if (!globalForSecret.__navistaraEphemeralSecret) {
+    globalForSecret.__navistaraEphemeralSecret = crypto
+      .randomBytes(32)
+      .toString("hex");
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    !globalForSecret.__navistaraSecretWarned
+  ) {
+    globalForSecret.__navistaraSecretWarned = true;
+    console.warn(
+      "[navistara/auth] ADMIN_SESSION_SECRET is missing or shorter than 16 chars; using an ephemeral per-process secret."
+    );
+  }
+  return globalForSecret.__navistaraEphemeralSecret;
 }
 
 function safeEqualString(a: string, b: string): boolean {
@@ -389,9 +450,10 @@ export function checkSameOrigin(request: NextRequest): boolean {
 
 export function getRequestIp(request: NextRequest): string {
   return (
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip")?.trim() ||
+    request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
     request.headers.get("cf-connecting-ip")?.trim() ||
+    request.headers.get("x-real-ip")?.trim() ||
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     "unknown"
   );
 }
@@ -541,4 +603,72 @@ export function getClearSessionCookieConfig() {
     path: "/",
     maxAge: 0,
   };
+}
+
+export function getRevalidateSecret(): string {
+  const dedicated = process.env.REVALIDATE_SECRET?.trim();
+  if (dedicated && dedicated.length >= 16) return dedicated;
+  return getSessionSecret();
+}
+
+export function verifyRevalidateSecret(candidate: string | null | undefined): boolean {
+  const raw = (candidate || "").trim();
+  if (!raw) return false;
+  return safeEqualString(raw, getRevalidateSecret());
+}
+
+/**
+ * Signs a short-lived HMAC preview token so an authenticated admin in a
+ * standalone Admin Panel deployment can preview unpublished drafts across origins.
+ */
+export function signPreviewToken(email: string, ttlSeconds = 7200): string {
+  const payload = {
+    purpose: "draft_preview",
+    email: email.trim().toLowerCase(),
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(`preview:${encoded}`)
+    .digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+export async function verifyPreviewToken(
+  token: string | null | undefined
+): Promise<boolean> {
+  const raw = (token || "").trim();
+  if (!raw || !raw.includes(".")) return false;
+  const [encoded, providedSig] = raw.split(".");
+  if (!encoded || !providedSig) return false;
+
+  const expectedSig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(`preview:${encoded}`)
+    .digest("base64url");
+  if (!safeEqualString(providedSig, expectedSig)) return false;
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf8")
+    ) as { purpose?: string; email?: string; exp?: number };
+    if (
+      parsed.purpose !== "draft_preview" ||
+      !parsed.email ||
+      typeof parsed.exp !== "number" ||
+      parsed.exp < Math.floor(Date.now() / 1000)
+    ) {
+      return false;
+    }
+    const normalized = parsed.email.trim().toLowerCase();
+    const dbUser = await findAdminUserByEmail(normalized);
+    if (dbUser) {
+      return dbUser.status !== "suspended";
+    }
+    const configuredEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+    return Boolean(configuredEmail && safeEqualString(normalized, configuredEmail));
+  } catch {
+    return false;
+  }
 }

@@ -5,6 +5,8 @@ import Link from "next/link";
 import {
   Activity,
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   BarChart3,
   Briefcase,
   CheckCircle2,
@@ -508,6 +510,18 @@ export function AdminDashboard({
     setEditingRole({ ...role });
   };
 
+  const notifyDivisionSync = () => {
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        const ch = new BroadcastChannel("navistara_cms_sync");
+        ch.postMessage("divisions");
+        ch.close();
+      }
+    } catch {
+      // BroadcastChannel optional
+    }
+  };
+
   const saveDivision = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDivision) return;
@@ -533,6 +547,7 @@ export function AdminDashboard({
           type: "ok",
           text: `Saved division "${data.division.name}". Live cards updated.`,
         });
+        notifyDivisionSync();
         await loadCards();
       } else {
         setToast({
@@ -566,6 +581,7 @@ export function AdminDashboard({
         const data = await res.json();
         if (res.ok && data.ok) {
           setToast({ type: "ok", text: `Deleted division "${name}".` });
+          notifyDivisionSync();
           await loadCards();
         } else {
           setToast({ type: "err", text: data.message || "Delete failed." });
@@ -589,9 +605,48 @@ export function AdminDashboard({
           !div.isPublished ? "visible on the live site" : "hidden from public view"
         }.`,
       });
+      notifyDivisionSync();
       await loadCards();
     } else {
       setToast({ type: "err", text: data.message || "Update failed." });
+    }
+  };
+
+  const moveDivisionOrder = async (index: number, delta: -1 | 1) => {
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= divisions.length) return;
+    const current = divisions[index];
+    const neighbor = divisions[targetIdx];
+    const currentOrder = Number(current.sortOrder) || index + 1;
+    const neighborOrder = Number(neighbor.sortOrder) || targetIdx + 1;
+    const nextCurrentOrder =
+      currentOrder === neighborOrder ? targetIdx + 1 : neighborOrder;
+    const nextNeighborOrder =
+      currentOrder === neighborOrder ? index + 1 : currentOrder;
+
+    setToast(null);
+    try {
+      const [resA, resB] = await Promise.all([
+        fetch("/api/admin/divisions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...current, sortOrder: nextCurrentOrder }),
+        }),
+        fetch("/api/admin/divisions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...neighbor, sortOrder: nextNeighborOrder }),
+        }),
+      ]);
+      if (resA.ok && resB.ok) {
+        setToast({ type: "ok", text: `Reordered division "${current.name}".` });
+        notifyDivisionSync();
+        await loadCards();
+      } else {
+        setToast({ type: "err", text: "Failed to reorder divisions." });
+      }
+    } catch {
+      setToast({ type: "err", text: "Network error while reordering." });
     }
   };
 
@@ -1417,7 +1472,7 @@ export function AdminDashboard({
           </div>
         ) : activeTab === "divisions" ? (
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-            {divisions.map((div) => (
+            {divisions.map((div, idx) => (
               <div
                 key={div.id}
                 className={`gradient-border-card p-6 flex flex-col justify-between ${
@@ -1473,7 +1528,27 @@ export function AdminDashboard({
                     )}
                   </button>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      aria-label={`Move ${div.name} up`}
+                      title="Move earlier"
+                      onClick={() => moveDivisionOrder(idx, -1)}
+                      className="inline-flex items-center justify-center rounded-full border border-pure/15 p-1.5 text-platinum/75 hover:border-gold/50 hover:text-gold disabled:opacity-30 disabled:pointer-events-none transition"
+                    >
+                      <ArrowUp className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === divisions.length - 1}
+                      aria-label={`Move ${div.name} down`}
+                      title="Move later"
+                      onClick={() => moveDivisionOrder(idx, 1)}
+                      className="inline-flex items-center justify-center rounded-full border border-pure/15 p-1.5 text-platinum/75 hover:border-gold/50 hover:text-gold disabled:opacity-30 disabled:pointer-events-none transition"
+                    >
+                      <ArrowDown className="h-3 w-3" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => openDivisionEditor(div)}

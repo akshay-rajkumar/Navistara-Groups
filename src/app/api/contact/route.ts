@@ -22,6 +22,8 @@ interface ContactPayload {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export const dynamic = "force-dynamic";
+
 export async function POST(request: NextRequest) {
   const ip = getRequestIp(request);
   const limit = await checkPersistentIpRateLimit(
@@ -74,11 +76,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const fullName = (body.fullName || "").trim();
-  const email = (body.email || "").trim();
-  const phone = (body.phone || "").trim();
-  const companyName = (body.companyName || "").trim();
-  const division = (body.division || "").trim();
+  const fullName = (body.fullName || "").replace(/[\r\n]+/g, " ").trim();
+  const email = (body.email || "").replace(/[\r\n]+/g, "").trim();
+  const phone = (body.phone || "").replace(/[\r\n]+/g, " ").trim();
+  const companyName = (body.companyName || "").replace(/[\r\n]+/g, " ").trim();
+  const division = (body.division || "").replace(/[\r\n]+/g, " ").trim();
   const message = (body.message || "").trim();
 
   if (fullName.length < 2 || fullName.length > 120) {
@@ -103,12 +105,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (!division) {
+  if (!division || division.length > 120) {
     return NextResponse.json(
       {
         ok: false,
         code: "VALIDATION_ERROR",
-        message: "Please select an interested business division.",
+        message: "Please select a valid business division.",
       },
       { status: 400 }
     );

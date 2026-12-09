@@ -2,7 +2,6 @@
 
 import React from "react";
 import Link from "next/link";
-import { COMPANY_CONFIG } from "@/config/company";
 import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
 import { useSiteSettings } from "@/components/layout/SiteSettingsContext";
 
@@ -32,9 +31,6 @@ export function Footer() {
             </div>
             <p className="max-w-sm text-sm leading-relaxed text-platinum/75">
               {settings.closingStatement}
-            </p>
-            <p className="text-[11px] text-platinum/50">
-              {COMPANY_CONFIG.earthSequence.imageryAttribution}
             </p>
           </div>
 

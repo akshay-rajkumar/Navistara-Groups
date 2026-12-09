@@ -22,7 +22,6 @@
     "@neon/realtime-react": "^0.2.0",
     "@react-three/drei": "^10.0.7",
     "@react-three/fiber": "^9.8.2",
-    "@types/pg": "^8.23.1",
     "ai": "^7.0.186",
     "framer-motion": "^14.14.0",
     "gsap": "^3.12.7",
@@ -39,6 +38,7 @@
   "devDependencies": {
     "@types/node": "^22.15.3",
     "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@types/three": "^0.175.0",

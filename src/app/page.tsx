@@ -8,15 +8,16 @@ export const dynamic = "force-dynamic";
 export default async function HomePage({
   searchParams,
 }: {
-  searchParams: Promise<{ previewDraft?: string }>;
+  searchParams: Promise<{ previewDraft?: string; previewToken?: string }>;
 }) {
   const params = await searchParams;
   const previewDraft = params?.previewDraft === "1";
+  const previewToken = params?.previewToken;
 
   const [{ divisions, projects, roles, sealedQueries }, bundle] =
     await Promise.all([
       loadLivePublicCards(),
-      loadPublicSiteBundle({ pageSlug: "/", previewDraft }),
+      loadPublicSiteBundle({ pageSlug: "/", previewDraft, previewToken }),
     ]);
 
   if (bundle.maintenanceBlocked) {

@@ -51,6 +51,27 @@ export function canAccess(
   return perms.includes(permission);
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function readJsonSafe<T = Record<string, any>>(
+  res: Response
+): Promise<T & { ok?: boolean; message?: string }> {
+  const text = await res.text();
+  if (!text) {
+    return {
+      ok: res.ok,
+      message: res.ok ? undefined : `Server returned HTTP ${res.status}.`,
+    } as T & { ok?: boolean; message?: string };
+  }
+  try {
+    return JSON.parse(text) as T & { ok?: boolean; message?: string };
+  } catch {
+    return {
+      ok: false,
+      message: `Unexpected non-JSON response (HTTP ${res.status}).`,
+    } as T & { ok?: boolean; message?: string };
+  }
+}
+
 export async function optimizeAndEncodeFile(
   file: File
 ): Promise<{

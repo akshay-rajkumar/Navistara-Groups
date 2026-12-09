@@ -201,16 +201,18 @@ export async function POST(request: NextRequest) {
             current.seo.canonicalBaseUrl,
         }
       : current.seo,
-    integrations: {
-      googleAnalyticsId: gaId,
-      siteVerificationMeta: (
-        body.integrations?.siteVerificationMeta ??
-        current.integrations.siteVerificationMeta
-      )
-        .trim()
-        .slice(0, 180),
-      trustedHeadScriptUrl,
-    },
+    integrations: canManageSettings
+      ? {
+          googleAnalyticsId: gaId,
+          siteVerificationMeta: (
+            body.integrations?.siteVerificationMeta ??
+            current.integrations.siteVerificationMeta
+          )
+            .trim()
+            .slice(0, 180),
+          trustedHeadScriptUrl,
+        }
+      : current.integrations,
     updatedBy: auth.session.email,
     updatedAt: new Date().toISOString(),
   };

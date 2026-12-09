@@ -1272,6 +1272,11 @@ export async function upsertAdminUser(
   actorEmail: string
 ): Promise<AdminUser> {
   const email = input.email.trim().toLowerCase();
+  const localStoredUser = !isDatabaseConfigured()
+    ? (readLocalStore().users ?? []).find(
+        (u) => (input.id ? u.id === input.id : u.email === email)
+      )
+    : undefined;
   const existing = input.id
     ? (await listAdminUsers()).find((u) => u.id === input.id)
     : await findAdminUserByEmail(email);
@@ -1283,9 +1288,10 @@ export async function upsertAdminUser(
 
   const passwordHash = input.password
     ? hashPassword(input.password)
-    : existing && "passwordHash" in existing
-    ? (existing as StoredAdminUser).passwordHash
-    : (await findAdminUserByEmail(email))?.passwordHash ||
+    : localStoredUser?.passwordHash ||
+      (existing && "passwordHash" in existing
+        ? (existing as StoredAdminUser).passwordHash
+        : (await findAdminUserByEmail(email))?.passwordHash) ||
       hashPassword(crypto.randomBytes(18).toString("hex"));
 
   const now = new Date().toISOString();

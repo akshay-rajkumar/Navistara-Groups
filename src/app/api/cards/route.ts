@@ -5,7 +5,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const payload = await getPublicCards();
-  return NextResponse.json(payload, {
-    headers: { "Cache-Control": "no-store, max-age=0" },
-  });
+  return NextResponse.json(
+    { ok: true, ...payload },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }

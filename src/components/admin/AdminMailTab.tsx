@@ -5,6 +5,7 @@ import {
   Building2,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Mail,
   MailCheck,
   MailWarning,
@@ -84,6 +85,37 @@ function formatDateTime(iso: string): string {
   } catch {
     return iso;
   }
+}
+
+/**
+ * Builds a Gmail web compose URL pre-filled with recipient, subject, and quoted inquiry details.
+ */
+function buildGmailComposeUrl(inq: ContactInquiry): string {
+  const subject = `Re: [Navistara Inquiry] ${inq.division}`;
+  const rawSnippet =
+    inq.message.length > 900 ? `${inq.message.slice(0, 900)}...` : inq.message;
+  const body = [
+    `Hi ${inq.fullName},`,
+    "",
+    "",
+    "--- Original Inquiry ---",
+    `Division: ${inq.division}`,
+    `From: ${inq.fullName} <${inq.senderEmail}>`,
+    ...(inq.phone ? [`Phone: ${inq.phone}`] : []),
+    ...(inq.companyName ? [`Company: ${inq.companyName}`] : []),
+    `Received: ${formatDateTime(inq.createdAt)}`,
+    "",
+    rawSnippet,
+  ].join("\n");
+
+  const params = new URLSearchParams({
+    view: "cm",
+    fs: "1",
+    to: inq.senderEmail,
+    su: subject,
+    body,
+  });
+  return `https://mail.google.com/mail/?${params.toString()}`;
 }
 
 function MailListView({
@@ -245,6 +277,7 @@ function MailListView({
               const mailtoSubject = encodeURIComponent(
                 `Re: [Navistara Inquiry] ${inq.division}`
               );
+              const gmailComposeUrl = buildGmailComposeUrl(inq);
               return (
                 <article
                   key={inq.id}
@@ -291,7 +324,10 @@ function MailListView({
 
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-platinum/80">
                         <a
-                          href={`mailto:${inq.senderEmail}?subject=${mailtoSubject}`}
+                          href={gmailComposeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`Reply to ${inq.senderEmail} in Gmail`}
                           className="inline-flex items-center gap-1 text-electric hover:underline"
                         >
                           <Mail className="h-3.5 w-3.5" />
@@ -366,7 +402,9 @@ function MailListView({
 
                     <div className="flex items-center gap-2">
                       <a
-                        href={`mailto:${inq.senderEmail}?subject=${mailtoSubject}`}
+                        href={gmailComposeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         onClick={() => {
                           if (inq.status === "unread") {
                             void onStatusChange(inq.id, "read");
@@ -375,7 +413,21 @@ function MailListView({
                         className="inline-flex items-center gap-1.5 rounded-full border border-electric/45 bg-electric/15 px-3.5 py-1 text-xs font-medium text-pure hover:bg-electric transition"
                       >
                         <Reply className="h-3.5 w-3.5" />
-                        <span>Reply</span>
+                        <span>Reply in Gmail</span>
+                        <ExternalLink className="h-3 w-3 opacity-80" />
+                      </a>
+                      <a
+                        href={`mailto:${inq.senderEmail}?subject=${mailtoSubject}`}
+                        title="Open in default mail app"
+                        aria-label={`Email ${inq.fullName} with default mail app`}
+                        onClick={() => {
+                          if (inq.status === "unread") {
+                            void onStatusChange(inq.id, "read");
+                          }
+                        }}
+                        className="inline-flex items-center justify-center rounded-full border border-platinum/20 p-1.5 text-platinum/75 hover:border-electric hover:text-pure transition"
+                      >
+                        <Mail className="h-3.5 w-3.5" />
                       </a>
                       <button
                         type="button"

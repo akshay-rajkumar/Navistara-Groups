@@ -205,6 +205,16 @@ export function getClientIp(request: NextRequest): string {
   );
 }
 
+function safeDecodeHeader(raw: string | null): string {
+  const val = (raw || "").trim();
+  if (!val) return "";
+  try {
+    return decodeURIComponent(val);
+  } catch {
+    return val;
+  }
+}
+
 export async function resolveVisitorGeo(
   request: NextRequest,
   timezone?: string
@@ -233,12 +243,13 @@ export async function resolveVisitorGeo(
     return {
       countryCode: hdrCountryCode,
       country: known?.name || hdrCountryCode,
-      region: decodeURIComponent(
-        request.headers.get("x-vercel-ip-country-region") || ""
+      region: safeDecodeHeader(
+        request.headers.get("x-vercel-ip-country-region")
       ).slice(0, 80),
-      city: decodeURIComponent(
-        request.headers.get("x-vercel-ip-city") || ""
-      ).slice(0, 80),
+      city: safeDecodeHeader(request.headers.get("x-vercel-ip-city")).slice(
+        0,
+        80
+      ),
       lat: Number.isFinite(latRaw) ? latRaw : known?.lat ?? null,
       lng: Number.isFinite(lngRaw) ? lngRaw : known?.lng ?? null,
     };
@@ -405,9 +416,10 @@ export async function ingestAnalyticsEvent(input: {
   }
 
   const nowIso = new Date().toISOString();
+  const rawDuration = Number(p.durationMs);
   const durationMs = Math.max(
     0,
-    Math.min(3600_000, Math.round(Number(p.durationMs || 0)))
+    Math.min(3600_000, Number.isFinite(rawDuration) ? Math.round(rawDuration) : 0)
   );
 
   const evt: StoredAnalyticsEventV2 = {
@@ -687,8 +699,13 @@ export function resolveDateWindow(
   } else if (preset === "custom" && customStart && customEnd) {
     const s = new Date(`${customStart}T00:00:00.000Z`);
     const e = new Date(`${customEnd}T23:59:59.999Z`);
+    const maxSpanMs = 366 * dayMs;
     if (Number.isFinite(s.getTime()) && Number.isFinite(e.getTime()) && s <= e) {
-      start = new Date(s.getTime() + offsetMs);
+      const clampedStart =
+        e.getTime() - s.getTime() > maxSpanMs
+          ? new Date(e.getTime() - maxSpanMs)
+          : s;
+      start = new Date(clampedStart.getTime() + offsetMs);
       end = new Date(e.getTime() + offsetMs);
     }
   }

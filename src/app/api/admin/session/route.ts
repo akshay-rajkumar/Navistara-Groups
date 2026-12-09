@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getAdminSession, isAdminAuthConfigured } from "@/lib/admin-auth";
 import { isDatabaseConfigured } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const session = await getAdminSession();
   return NextResponse.json(

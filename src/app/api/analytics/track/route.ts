@@ -23,6 +23,8 @@ const ALLOWED_EVENTS = new Set<AnalyticsEventType>([
   "custom",
 ]);
 
+export const dynamic = "force-dynamic";
+
 export async function POST(request: NextRequest) {
   let body: AnalyticsTrackPayload;
   try {

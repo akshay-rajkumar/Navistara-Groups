@@ -9,6 +9,8 @@ import { isAiGatewayConfigured } from "@/lib/neon";
 
 const ALLOWED_KINDS = new Set<DraftTargetKind>(["role", "division", "project"]);
 
+export const dynamic = "force-dynamic";
+
 export async function POST(request: NextRequest) {
   const auth = await requireAdminAccess(request, {
     permission: "manage_content",

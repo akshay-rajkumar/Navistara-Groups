@@ -26,13 +26,17 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RolesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ previewDraft?: string }>;
+  searchParams: Promise<{ previewDraft?: string; previewToken?: string }>;
 }) {
   const params = await searchParams;
   const [{ roles, sealedQueries }, { page, settings, maintenanceBlocked }] =
     await Promise.all([
       loadLivePublicCards(),
-      loadPublicPageBySlug("/roles", params?.previewDraft === "1"),
+      loadPublicPageBySlug(
+        "/roles",
+        params?.previewDraft === "1",
+        params?.previewToken
+      ),
     ]);
 
   if (maintenanceBlocked) return <MaintenanceView settings={settings} />;

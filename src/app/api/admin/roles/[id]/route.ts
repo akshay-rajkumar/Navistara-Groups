@@ -4,6 +4,8 @@ import { getRequestIp, requireAdminAccess } from "@/lib/admin-auth";
 import { deleteRole } from "@/lib/db";
 import { writeAuditLog } from "@/lib/cms-store";
 
+export const dynamic = "force-dynamic";
+
 export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }

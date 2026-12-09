@@ -22,6 +22,8 @@ function slugifyId(raw: string): string {
     .slice(0, 64);
 }
 
+export const dynamic = "force-dynamic";
+
 export async function POST(request: NextRequest) {
   const auth = await requireAdminAccess(request, {
     permission: "manage_content",

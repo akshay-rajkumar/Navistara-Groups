@@ -365,11 +365,11 @@ export function UsersRbacTab({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md overflow-y-auto"
+          className="!mt-0 fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:items-center backdrop-blur-md"
         >
           <form
             onSubmit={saveUser}
-            className="glass-panel-gold my-8 w-full max-w-xl rounded-3xl p-6 md:p-8 space-y-4"
+            className="glass-panel-gold my-auto w-full max-w-xl rounded-3xl p-6 md:p-8 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="font-display text-xl font-bold text-pure">

@@ -119,8 +119,6 @@ export const COMPANY_CONFIG = {
         scrollEnd: 1.0,
       },
     ],
-    imageryAttribution:
-      "Earth planetary textures adapted from NASA Visible Earth (Blue Marble / Black Marble) via Three.js open-source planet maps.",
   },
   campus: {
     conceptualNotice:
@@ -386,14 +384,13 @@ export const COMPANY_CONFIG = {
   },
   registration: {
     enterpriseName: "NAVISTARA GROUPS",
+    udyamRegistrationNumber: "UDYAM-TN-23-0073293",
     classification: "Micro Enterprise",
     majorActivity: "Services",
     enterpriseRegistrationDate: "22 July 2025",
     udyamRegistrationDate: "5 August 2026",
     registeredLocation: "Cumbum, Theni District, Tamil Nadu, India",
     verificationPortalUrl: "https://udyamregistration.gov.in/Udyam_Verify.aspx",
-    complianceNote:
-      "Summary details reflect verified Udyam registration attributes. Complete certificates, personal identifiers, and street-level addresses are intentionally withheld for privacy and security. Udyam registration reflects MSME classification and does not imply government endorsement or sector-specific regulatory licensing.",
   },
   founder: {
     heading: "Every Vision Begins with an Idea.",

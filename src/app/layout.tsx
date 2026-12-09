@@ -9,6 +9,7 @@ import { CursorGlow } from "@/components/ui/CursorGlow";
 import { RealtimeRoot } from "@/components/realtime/RealtimeRoot";
 import { SiteSettingsProvider } from "@/components/layout/SiteSettingsContext";
 import { AnalyticsTracker } from "@/components/layout/AnalyticsTracker";
+import { PublicSyncWatcher } from "@/components/layout/PublicSyncWatcher";
 
 const spaceGrotesk = localFont({
   src: "../../node_modules/@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2",
@@ -143,6 +144,7 @@ export default async function RootLayout({
             <RealtimeRoot>
               <CursorGlow />
               <AnalyticsTracker />
+              <PublicSyncWatcher />
               {children}
             </RealtimeRoot>
           </MotionProvider>
