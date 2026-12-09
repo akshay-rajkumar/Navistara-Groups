@@ -4,17 +4,17 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 
 interface MotionSettings {
   reducedMotion: boolean;
-  setReducedMotion: (value: boolean) => void;
   webglSupported: boolean;
   isMobile: boolean;
+  isLowEnd: boolean;
   hasMounted: boolean;
 }
 
 const MotionContext = createContext<MotionSettings>({
   reducedMotion: false,
-  setReducedMotion: () => {},
   webglSupported: true,
   isMobile: false,
+  isLowEnd: false,
   hasMounted: false,
 });
 
@@ -22,31 +22,34 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
   const [reducedMotion, setReducedMotion] = useState(false);
   const [webglSupported, setWebglSupported] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
+  const [isLowEnd, setIsLowEnd] = useState(false);
   const [hasMounted, setHasMounted] = useState(false);
 
   useEffect(() => {
     setHasMounted(true);
 
-    // Check OS reduced-motion preference
+    // Ensure full 3D experience is active by default (only OS reduced-motion overrides)
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const savedPref = window.localStorage.getItem("navistara-reduced-motion");
-    if (savedPref !== null) {
-      setReducedMotion(savedPref === "true");
-    } else if (media.matches) {
+    if (media.matches) {
       setReducedMotion(true);
     }
 
     const onMediaChange = (e: MediaQueryListEvent) => {
-      if (window.localStorage.getItem("navistara-reduced-motion") === null) {
-        setReducedMotion(e.matches);
-      }
+      setReducedMotion(e.matches);
     };
     media.addEventListener("change", onMediaChange);
 
-    // Viewport width check
+    // Viewport width & hardware capability check for adaptive DPR
     const checkViewport = () => setIsMobile(window.innerWidth < 768);
     checkViewport();
-    window.addEventListener("resize", checkViewport);
+    window.addEventListener("resize", checkViewport, { passive: true });
+
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    const cores = navigator.hardwareConcurrency ?? 8;
+    const mem = nav.deviceMemory ?? 8;
+    if (cores <= 4 || mem <= 4) {
+      setIsLowEnd(true);
+    }
 
     // Probe WebGL availability safely
     try {
@@ -68,13 +71,6 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const updateReducedMotion = (val: boolean) => {
-    setReducedMotion(val);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("navistara-reduced-motion", String(val));
-    }
-  };
-
   useEffect(() => {
     if (!hasMounted) return;
     document.documentElement.classList.toggle("reduced-motion", reducedMotion);
@@ -84,9 +80,9 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
     <MotionContext.Provider
       value={{
         reducedMotion,
-        setReducedMotion: updateReducedMotion,
         webglSupported,
         isMobile,
+        isLowEnd,
         hasMounted,
       }}
     >

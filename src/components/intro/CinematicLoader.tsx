@@ -11,7 +11,6 @@ const PRELOAD_ASSETS = [
   "/textures/earth-day.webp",
   "/textures/earth-night.webp",
   "/textures/earth-clouds.webp",
-  "/textures/earth-normal.webp",
   "/textures/earth-specular.webp",
   "/models/navistara-campus.glb",
 ];

@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, Sparkles, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { NavistaraLogo } from "@/components/ui/NavistaraLogo";
 import { useMotionSettings } from "@/components/ui/MotionContext";
 import { useSiteSettings } from "@/components/layout/SiteSettingsContext";
@@ -16,7 +16,7 @@ interface NavbarProps {
 export function Navbar({ visible, onNavigate }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
-  const { reducedMotion, setReducedMotion } = useMotionSettings();
+  const { reducedMotion } = useMotionSettings();
   const settings = useSiteSettings();
   const navItems = [...settings.navItems]
     .filter((item) => item.visible !== false)
@@ -89,25 +89,6 @@ export function Navbar({ visible, onNavigate }: NavbarProps) {
 
         {/* Right Controls */}
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setReducedMotion(!reducedMotion)}
-            aria-pressed={reducedMotion}
-            title={
-              reducedMotion
-                ? "Switch to Full 3D Motion Mode"
-                : "Switch to Reduced Motion Accessibility Mode"
-            }
-            className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric ${
-              reducedMotion
-                ? "border-gold/60 bg-gold/15 text-gold"
-                : "border-platinum/20 bg-midnight/60 text-platinum hover:border-electric/50 hover:text-pure"
-            }`}
-          >
-            <Sparkles className="h-3 w-3" />
-            <span>{reducedMotion ? "Lite Motion" : "3D Mode"}</span>
-          </button>
-
           {onNavigate ? (
             <button
               type="button"
@@ -166,17 +147,6 @@ export function Navbar({ visible, onNavigate }: NavbarProps) {
                 </Link>
               )
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setReducedMotion(!reducedMotion);
-                setMobileOpen(false);
-              }}
-              className="mt-2 flex items-center justify-between rounded-xl border border-platinum/15 px-3 py-2.5 text-xs text-platinum"
-            >
-              <span>Reduced Motion Accessibility</span>
-              <span className="text-gold">{reducedMotion ? "ON" : "OFF"}</span>
-            </button>
           </div>
         </div>
       )}

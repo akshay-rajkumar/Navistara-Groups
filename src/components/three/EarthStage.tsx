@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useLoader } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
@@ -146,6 +146,16 @@ export function EarthStage({
     });
   }, [dayTex, nightTex, cloudsTex, specTex, isMobile]);
 
+  // Shared geometries & materials for location markers to minimize allocations/draw state
+  const markerAssets = useMemo(() => {
+    return {
+      targetGeo: new THREE.SphereGeometry(0.018, 12, 12),
+      defaultGeo: new THREE.SphereGeometry(0.013, 12, 12),
+      targetMat: new THREE.MeshBasicMaterial({ color: "#D4AF37" }),
+      defaultMat: new THREE.MeshBasicMaterial({ color: "#397BFF" }),
+    };
+  }, []);
+
   const sunDirection = useMemo(
     () => new THREE.Vector3(4.5, 3.2, -6.8).normalize(),
     []
@@ -202,6 +212,17 @@ export function EarthStage({
       })),
     []
   );
+
+  // Release manually constructed GPU geometries & materials on unmount
+  useEffect(() => {
+    return () => {
+      starGeometry.dispose();
+      markerAssets.targetGeo.dispose();
+      markerAssets.defaultGeo.dispose();
+      markerAssets.targetMat.dispose();
+      markerAssets.defaultMat.dispose();
+    };
+  }, [starGeometry, markerAssets]);
 
   useFrame((_, delta) => {
     if (!visible) return;
@@ -315,12 +336,14 @@ export function EarthStage({
           const isTarget = marker.id === "coimbatore";
           return (
             <group key={marker.id} position={marker.position}>
-              <mesh>
-                <sphereGeometry args={[isTarget ? 0.018 : 0.013, 12, 12]} />
-                <meshBasicMaterial
-                  color={isTarget ? "#D4AF37" : "#397BFF"}
-                />
-              </mesh>
+              <mesh
+                geometry={
+                  isTarget ? markerAssets.targetGeo : markerAssets.defaultGeo
+                }
+                material={
+                  isTarget ? markerAssets.targetMat : markerAssets.defaultMat
+                }
+              />
               {visible && activeMarkerId === marker.id && (
                 <Html
                   position={[0, 0.04, 0]}

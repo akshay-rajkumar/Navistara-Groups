@@ -13,15 +13,51 @@ import { ScrollProgressBar } from "@/components/ui/ScrollProgressBar";
 import { useMotionSettings } from "@/components/ui/MotionContext";
 import { AboutSection } from "@/components/sections/AboutSection";
 import { BusinessEcosystemSection } from "@/components/sections/BusinessEcosystemSection";
-import { InnovationSection } from "@/components/sections/InnovationSection";
-import { VisionMissionSection } from "@/components/sections/VisionMissionSection";
-import { RegistrationSection } from "@/components/sections/RegistrationSection";
-import { FounderSection } from "@/components/sections/FounderSection";
 import Link from "next/link";
-import { RolesSection } from "@/components/sections/RolesSection";
-import { ContactSection } from "@/components/sections/ContactSection";
-import { CustomCmsSection } from "@/components/sections/CustomCmsSection";
 import { useSiteSettings } from "@/components/layout/SiteSettingsContext";
+
+const InnovationSection = dynamic(
+  () =>
+    import("@/components/sections/InnovationSection").then(
+      (mod) => mod.InnovationSection
+    )
+);
+const VisionMissionSection = dynamic(
+  () =>
+    import("@/components/sections/VisionMissionSection").then(
+      (mod) => mod.VisionMissionSection
+    )
+);
+const RegistrationSection = dynamic(
+  () =>
+    import("@/components/sections/RegistrationSection").then(
+      (mod) => mod.RegistrationSection
+    )
+);
+const FounderSection = dynamic(
+  () =>
+    import("@/components/sections/FounderSection").then(
+      (mod) => mod.FounderSection
+    )
+);
+const RolesSection = dynamic(
+  () =>
+    import("@/components/sections/RolesSection").then(
+      (mod) => mod.RolesSection
+    )
+);
+const ContactSection = dynamic(
+  () =>
+    import("@/components/sections/ContactSection").then(
+      (mod) => mod.ContactSection
+    )
+);
+const CustomCmsSection = dynamic(
+  () =>
+    import("@/components/sections/CustomCmsSection").then(
+      (mod) => mod.CustomCmsSection
+    )
+);
 import {
   getDefaultSections,
   type SiteSection,

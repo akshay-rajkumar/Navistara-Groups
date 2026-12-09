@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { useMotionSettings } from "./MotionContext";
 
 interface MagneticButtonProps
@@ -21,19 +21,41 @@ export function MagneticButton({
   ...props
 }: MagneticButtonProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const rafRef = useRef(0);
   const { reducedMotion, isMobile } = useMotionSettings();
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (reducedMotion || isMobile || !ref.current) return;
-    const rect = ref.current.getBoundingClientRect();
-    const relX = e.clientX - (rect.left + rect.width / 2);
-    const relY = e.clientY - (rect.top + rect.height / 2);
-    setOffset({ x: relX * strength, y: relY * strength });
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      if (!ref.current) return;
+      const rect = ref.current.getBoundingClientRect();
+      const relX = clientX - (rect.left + rect.width / 2);
+      const relY = clientY - (rect.top + rect.height / 2);
+      ref.current.style.transition = "transform 0.08s linear";
+      ref.current.style.transform = `translate3d(${(relX * strength).toFixed(2)}px, ${(relY * strength).toFixed(2)}px, 0)`;
+    });
   };
 
   const handleMouseLeave = () => {
-    setOffset({ x: 0, y: 0 });
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
+    if (ref.current) {
+      ref.current.style.transition =
+        "transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)";
+      ref.current.style.transform = "translate3d(0px, 0px, 0)";
+    }
   };
 
   const variantClasses =
@@ -56,13 +78,10 @@ export function MagneticButton({
       ref={ref}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      className="inline-block"
+      className="inline-block will-change-transform"
       style={{
-        transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
-        transition:
-          offset.x === 0 && offset.y === 0
-            ? "transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)"
-            : "transform 0.08s linear",
+        transform: "translate3d(0px, 0px, 0)",
+        transition: "transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)",
       }}
     >
       {href ? (

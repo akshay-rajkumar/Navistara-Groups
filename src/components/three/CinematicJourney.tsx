@@ -269,6 +269,60 @@ function RoleMarqueeCard({
   );
 }
 
+interface JourneyUiPhase {
+  key: string;
+  markerId: string | null;
+  telemetryIdx: number;
+  isOpening: boolean;
+  showEarthTelemetry: boolean;
+  isCampusReveal: boolean;
+  isCampusEntranceHero: boolean;
+  isLobbyPhase: boolean;
+  showEarth: boolean;
+  showCampus: boolean;
+}
+
+const TELEMETRY_READOUTS = [
+  { lat: "00.0000° N", lon: "00.0000° E", alt: "35,786 KM ORBIT" },
+  { lat: "34.0479° N", lon: "100.6197° E", alt: "6,400 KM — ASIA" },
+  { lat: "20.5937° N", lon: "78.9629° E", alt: "1,850 KM — INDIA" },
+  { lat: "11.1271° N", lon: "78.6569° E", alt: "420 KM — TAMIL NADU" },
+  { lat: "11.0168° N", lon: "76.9558° E", alt: "COIMBATORE, TAMIL NADU" },
+] as const;
+
+function deriveJourneyUiPhase(p: number): JourneyUiPhase {
+  const t = p / 0.54;
+  const marker =
+    p < 0.54
+      ? COMPANY_CONFIG.earthSequence.markers.find(
+          (m) => t >= m.scrollStart && t < m.scrollEnd
+        ) ?? null
+      : null;
+  const telemetryIdx =
+    p < 0.14 ? 0 : p < 0.28 ? 1 : p < 0.41 ? 2 : p < 0.51 ? 3 : 4;
+  const isOpening = p < 0.06;
+  const showEarthTelemetry = p >= 0.06 && p < 0.56;
+  const isCampusReveal = p >= 0.58 && p < 0.84;
+  const isCampusEntranceHero = p >= 0.76 && p < 0.84;
+  const isLobbyPhase = p >= 0.91;
+  const showEarth = p < 0.58;
+  const showCampus = p >= 0.52;
+  const markerId = marker?.id ?? null;
+  const key = `${markerId ?? ""}|${telemetryIdx}|${+isOpening}|${+showEarthTelemetry}|${+isCampusReveal}|${+isCampusEntranceHero}|${+isLobbyPhase}|${+showEarth}|${+showCampus}`;
+  return {
+    key,
+    markerId,
+    telemetryIdx,
+    isOpening,
+    showEarthTelemetry,
+    isCampusReveal,
+    isCampusEntranceHero,
+    isLobbyPhase,
+    showEarth,
+    showCampus,
+  };
+}
+
 export function CinematicJourney({
   roles = COMPANY_CONFIG.roles,
   sectionContent,
@@ -277,9 +331,17 @@ export function CinematicJourney({
   onSelectRole,
 }: CinematicJourneyProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const cloudVeilRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef(0);
-  const [uiProgress, setUiProgress] = useState(0);
-  const { reducedMotion, webglSupported, isMobile } = useMotionSettings();
+  const [uiPhase, setUiPhase] = useState<JourneyUiPhase>(() =>
+    deriveJourneyUiPhase(0)
+  );
+  const lastPhaseKeyRef = useRef(uiPhase.key);
+  const lastNavVisibleRef = useRef<boolean | null>(null);
+  const [isJourneyInView, setIsJourneyInView] = useState(true);
+  const [isTabActive, setIsTabActive] = useState(true);
+  const { reducedMotion, webglSupported, isMobile, isLowEnd } =
+    useMotionSettings();
   const settings = useSiteSettings();
   const openingHeadline =
     sectionContent?.heading ||
@@ -296,28 +358,63 @@ export function CinematicJourney({
   const conceptualNotice =
     settings.homepage.conceptualNotice || COMPANY_CONFIG.campus.conceptualNotice;
 
-  // Repeat published roles so the seamless -50% marquee always spans wide viewports
+  // Only enable continuous marquee scrolling when there are more than 3 roles; <= 3 renders statically centered
+  const shouldScrollRoles = roles.length > 3;
   const marqueeRoles = useMemo(() => {
     if (roles.length === 0) return [];
+    if (!shouldScrollRoles) return roles;
     const repeatCount = Math.max(1, Math.ceil(6 / roles.length));
     const halfTrack = Array.from({ length: repeatCount }, () => roles).flat();
     return [...halfTrack, ...halfTrack];
-  }, [roles]);
+  }, [roles, shouldScrollRoles]);
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    const el = containerRef.current;
+    if (!el) return;
 
     const trigger = ScrollTrigger.create({
-      trigger: containerRef.current,
+      trigger: el,
       start: "top top",
       end: "bottom bottom",
       scrub: true,
       onUpdate: (self) => {
-        progressRef.current = self.progress;
-        setUiProgress(self.progress);
-        onPhaseChange?.(self.progress);
+        const p = self.progress;
+        progressRef.current = p;
+
+        if (cloudVeilRef.current) {
+          cloudVeilRef.current.style.opacity =
+            p >= 0.49 && p < 0.58
+              ? (Math.sin(((p - 0.49) / 0.09) * Math.PI) * 0.85).toFixed(3)
+              : "0";
+        }
+
+        const nextPhase = deriveJourneyUiPhase(p);
+        if (nextPhase.key !== lastPhaseKeyRef.current) {
+          lastPhaseKeyRef.current = nextPhase.key;
+          setUiPhase(nextPhase);
+        }
+
+        const navOpen = p >= 0.91;
+        if (navOpen !== lastNavVisibleRef.current) {
+          lastNavVisibleRef.current = navOpen;
+          onPhaseChange?.(p);
+        }
       },
     });
+
+    // Pause WebGL render loop when scrolled past the 3D journey or when tab is backgrounded
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry) setIsJourneyInView(entry.isIntersecting);
+      },
+      { threshold: 0 }
+    );
+    io.observe(el);
+
+    const onVisibility = () => {
+      setIsTabActive(document.visibilityState === "visible");
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     const rafId = requestAnimationFrame(() => {
       ScrollTrigger.refresh();
@@ -325,6 +422,8 @@ export function CinematicJourney({
 
     return () => {
       cancelAnimationFrame(rafId);
+      io.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
       trigger.kill();
       ScrollTrigger.refresh();
     };
@@ -336,44 +435,25 @@ export function CinematicJourney({
   }, []);
 
   const activeEarthMarker = useMemo(() => {
-    const t = uiProgress / 0.54;
-    if (uiProgress >= 0.54) return null;
+    if (!uiPhase.markerId) return null;
     return (
       COMPANY_CONFIG.earthSequence.markers.find(
-        (m) => t >= m.scrollStart && t < m.scrollEnd
+        (m) => m.id === uiPhase.markerId
       ) || null
     );
-  }, [uiProgress]);
+  }, [uiPhase.markerId]);
 
-  const isOpening = uiProgress < 0.06;
-  const isCloudTransition = uiProgress >= 0.49 && uiProgress < 0.58;
-  const isCampusReveal = uiProgress >= 0.58 && uiProgress < 0.84;
-  const isCampusEntranceHero = uiProgress >= 0.76 && uiProgress < 0.84;
-  const isLobbyPhase = uiProgress >= 0.91;
+  const {
+    isOpening,
+    showEarthTelemetry,
+    isCampusReveal,
+    isCampusEntranceHero,
+    isLobbyPhase,
+    showEarth,
+    showCampus,
+  } = uiPhase;
 
-  const showEarth = uiProgress < 0.58;
-  const showCampus = uiProgress >= 0.52;
-
-  // Dynamic coordinate telemetry readout during Earth zoom
-  const telemetry = useMemo(() => {
-    if (uiProgress < 0.14) {
-      return { lat: "00.0000° N", lon: "00.0000° E", alt: "35,786 KM ORBIT" };
-    }
-    if (uiProgress < 0.28) {
-      return { lat: "34.0479° N", lon: "100.6197° E", alt: "6,400 KM — ASIA" };
-    }
-    if (uiProgress < 0.41) {
-      return { lat: "20.5937° N", lon: "78.9629° E", alt: "1,850 KM — INDIA" };
-    }
-    if (uiProgress < 0.51) {
-      return { lat: "11.1271° N", lon: "78.6569° E", alt: "420 KM — TAMIL NADU" };
-    }
-    return {
-      lat: "11.0168° N",
-      lon: "76.9558° E",
-      alt: "COIMBATORE, TAMIL NADU",
-    };
-  }, [uiProgress]);
+  const telemetry = TELEMETRY_READOUTS[uiPhase.telemetryIdx];
 
   // Accessible fallback when WebGL is disabled/unsupported OR Reduced Motion is active
   const accessibleFallback = (
@@ -458,7 +538,8 @@ export function CinematicJourney({
       <div className="sticky top-0 h-screen w-full overflow-hidden">
         <WebGLErrorBoundary fallback={accessibleFallback}>
           <Canvas
-            dpr={isMobile ? [1, 1.35] : [1, 1.85]}
+            frameloop={isJourneyInView && isTabActive ? "always" : "never"}
+            dpr={isLowEnd ? [1, 1.2] : isMobile ? [1, 1.35] : [1, 1.75]}
             camera={{ position: initialCameraPos, fov: 44, near: 0.05, far: 180 }}
             gl={{
               antialias: true,
@@ -485,14 +566,11 @@ export function CinematicJourney({
 
         {/* Atmospheric cloud transition veil between Coimbatore orbit & corporate campus */}
         <div
+          ref={cloudVeilRef}
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-10 transition-opacity duration-500"
+          className="pointer-events-none fixed inset-0 z-10 transition-opacity duration-500 will-change-[opacity]"
           style={{
-            opacity: isCloudTransition
-              ? Math.sin(
-                  ((uiProgress - 0.49) / 0.09) * Math.PI
-                ) * 0.85
-              : 0,
+            opacity: 0,
             background:
               "radial-gradient(circle at 50% 45%, rgba(200,220,255,0.62) 0%, rgba(57,123,255,0.28) 45%, rgba(5,5,8,0.85) 100%)",
             backdropFilter: "blur(14px)",
@@ -515,7 +593,7 @@ export function CinematicJourney({
         </div>
 
         {/* Scroll-Controlled Earth Zoom Telemetry & Narrative Captions */}
-        {uiProgress >= 0.06 && uiProgress < 0.56 && (
+        {showEarthTelemetry && (
           <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-6 md:p-12">
             <div className="flex flex-wrap items-start justify-between gap-4 pt-12 md:pt-14">
               <div className="glass-panel rounded-xl px-4 py-2.5 text-[11px] font-mono tracking-wider text-platinum">
@@ -585,16 +663,26 @@ export function CinematicJourney({
           </div>
         )}
 
-        {/* Lobby Interior Reveal Overlay with Automatic Moving Leadership & Team Gallery */}
+        {/* Lobby Interior Reveal Overlay with Moving (>3 roles) or Static (<=3 roles) Leadership & Team Gallery */}
         {isLobbyPhase && (
           <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-end pb-8 md:pb-12">
-            {/* Automatic Scrolling Moving Gallery */}
+            {/* Role Cards Gallery */}
             {marqueeRoles.length > 0 && (
               <div
                 aria-label="Navistara leadership and team gallery"
-                className="pointer-events-none relative -mt-72 w-full overflow-x-clip pt-72 pb-4 [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
+                className={`pointer-events-none relative -mt-72 w-full overflow-x-clip pt-72 pb-4 ${
+                  shouldScrollRoles
+                    ? "[mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
+                    : ""
+                }`}
               >
-                <div className="animate-marquee-gallery gap-4 px-4">
+                <div
+                  className={
+                    shouldScrollRoles
+                      ? "animate-marquee-gallery gap-4 px-4"
+                      : "mx-auto flex w-max max-w-full flex-wrap items-end justify-center gap-4 px-4"
+                  }
+                >
                   {marqueeRoles.map((role, idx) => (
                     <RoleMarqueeCard
                       key={`${role.id}-${idx}`}

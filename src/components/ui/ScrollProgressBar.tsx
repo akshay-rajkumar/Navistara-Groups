@@ -1,23 +1,35 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 
 export function ScrollProgressBar() {
-  const [progress, setProgress] = useState(0);
+  const barRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const onScroll = () => {
+    let rafId = 0;
+
+    const update = () => {
+      rafId = 0;
+      if (!barRef.current) return;
       const doc = document.documentElement;
       const scrollable = doc.scrollHeight - window.innerHeight;
-      if (scrollable <= 0) {
-        setProgress(0);
-        return;
-      }
-      setProgress(Math.min(1, Math.max(0, window.scrollY / scrollable)));
+      const ratio =
+        scrollable <= 0
+          ? 0
+          : Math.min(1, Math.max(0, window.scrollY / scrollable));
+      barRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
     };
-    onScroll();
+
+    const onScroll = () => {
+      if (!rafId) rafId = requestAnimationFrame(update);
+    };
+
+    update();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, []);
 
   return (
@@ -26,8 +38,9 @@ export function ScrollProgressBar() {
       className="fixed left-0 top-0 z-[70] h-[2px] w-full bg-pure/5"
     >
       <div
-        className="h-full bg-gradient-to-r from-electric via-[#7cb0ff] to-gold transition-[width] duration-75"
-        style={{ width: `${(progress * 100).toFixed(2)}%` }}
+        ref={barRef}
+        className="h-full w-full origin-left bg-gradient-to-r from-electric via-[#7cb0ff] to-gold will-change-transform"
+        style={{ transform: "scaleX(0)" }}
       />
     </div>
   );
